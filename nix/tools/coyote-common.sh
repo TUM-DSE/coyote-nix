@@ -61,8 +61,11 @@ coyote_unload_preflight() {
 
 # Check the actual module, not its filename or a package/configuration sidecar.
 # This allows an existing selected binding; insertion adds its own reload guard.
+# With --before-programming, the endpoint's current IDs bind the module only if a
+# Coyote driver serves it; insertion checks the programmed endpoint in any case.
 coyote_driver_preflight() {
-  local ko="$1" name vermagic release running
+  local ko="$1" before_programming=0 name vermagic release running
+  if [ "${2:-}" = --before-programming ]; then before_programming=1; fi
   [ -f "$ko" ] || { echo "ERROR: driver module not found: $ko" >&2; return 1; }
   name="$(modinfo -F name "$ko")" || return 1
   if ! coyote_supported_module "$name"; then
@@ -84,7 +87,7 @@ coyote_driver_preflight() {
     return 1
   fi
   coyote_endpoint_preflight || return 1
-  coyote_module_alias_preflight "$ko" || return 1
+  coyote_module_alias_preflight "$ko" "$before_programming" || return 1
   requested_module="$name"
   # Deployment may reload the selected binding, but must not disrupt it only
   # to discover that the requested module is already loaded elsewhere.
@@ -96,7 +99,7 @@ coyote_driver_preflight() {
 }
 
 coyote_module_alias_preflight() {
-  local aliases alias modalias matched=0
+  local before_programming="${2:-0}" aliases alias modalias matched=0
   modalias="$(<"/sys/bus/pci/devices/$FPGA_BDF/modalias")" || return 1
   if [[ ! "$modalias" =~ ^pci:v[0-9A-Fa-f]{8}d[0-9A-Fa-f]{8}sv[0-9A-Fa-f]{8}sd[0-9A-Fa-f]{8}bc[0-9A-Fa-f]{2}sc[0-9A-Fa-f]{2}i[0-9A-Fa-f]{2}$ ]]; then
     echo "ERROR: malformed or missing PCI modalias for $FPGA_BDF." >&2
@@ -113,6 +116,13 @@ coyote_module_alias_preflight() {
     # shellcheck disable=SC2053
     [[ "$modalias" == $alias ]] && matched=1
   done <<< "$aliases"
+  # Programming replaces the endpoint's IDs. An endpoint no Coyote driver serves
+  # may still run another image, such as the card's factory image.
+  if [ "$matched" != 1 ] && [ "$before_programming" = 1 ] &&
+     [ -z "$(coyote_bound_driver "$FPGA_BDF")" ]; then
+    echo "Endpoint $FPGA_BDF has no Coyote driver; module PCI aliases are checked after programming." >&2
+    return 0
+  fi
   if [ "$matched" != 1 ]; then
     echo "ERROR: module PCI aliases do not match selected endpoint $FPGA_BDF." >&2
     return 1

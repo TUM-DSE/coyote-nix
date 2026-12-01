@@ -235,7 +235,7 @@ if [ ! -f "$driver_ko" ]; then
 fi
 
 # All driver/endpoint checks must precede unload, reset, or programming.
-coyote_driver_preflight "$driver_ko"
+coyote_driver_preflight "$driver_ko" --before-programming
 coyote_unload_preflight
 if [[ "$image" == *rdma* || "$image" == *tcp* ]] && [ -z "${COYOTE_DRIVER_ARGS:-}" ]; then
   echo "ERROR: network bitstream requires COYOTE_DRIVER_ARGS." >&2
