@@ -223,6 +223,18 @@ printf '%s' 'pci:v000010EEd0000B03Fsv000010EEsd00000000bc12sc00i00' > "$FIXTURE/
         self.run_tool("deploy-hw")
         self.assertEqual(self.mutations(), ["hot-reset", "program-cli", "hot-reset", "set-hugepages"])
 
+    def test_deploy_programs_endpoint_without_coyote_image(self):
+        # A factory image does not carry the module's IDs until programmed.
+        (self.endpoint / "modalias").write_text(MODALIAS.replace("903F", "50B4"))
+        self.run_tool("insert-driver")
+        self.assertEqual(self.mutations(), [])
+        self.script("program-cli", f'''echo program-cli >> "$LOG"
+printf '%s' '{MODALIAS}' > "$FIXTURE/sys/bus/pci/devices/$FPGA_BDF/modalias"
+''')
+        self.run_tool("deploy-hw", 0)
+        self.assertEqual(self.mutations(), ["hot-reset", "program-cli", "hot-reset",
+                                          "set-hugepages", "insmod"])
+
     def test_package_discovery_unique_and_legacy(self):
         package = self.root / "package"
         package.mkdir()

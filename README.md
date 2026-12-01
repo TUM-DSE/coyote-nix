@@ -576,9 +576,10 @@ endpoint's modalias, not the filename alone. Supported names are `coyote_driver`
 same check before unloading or programming; insertion rechecks after programming.
 This catches wrong-platform legacy binaries despite their identical names. It is
 not proof of kernel configuration, signatures, or shell ABI compatibility.
-The combined workflow conservatively refuses a currently unsupported/golden PCI
-identity even if the desired image would change it; it has no bypass for that
-bootstrap case.
+Before programming, `deploy-hw` requires matching aliases only while a Coyote
+driver serves the endpoint. An endpoint without a driver, such as a card still
+running its factory image, is programmed, and insertion checks the aliases
+against the programmed endpoint.
 
 Insertion refuses an already-loaded driver; unload it explicitly before requesting
 a different binary. Full deployment may switch from legacy to an isolated module,
