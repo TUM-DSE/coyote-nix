@@ -1800,6 +1800,9 @@
 
         checks.v80-static-clock-configuration =
           let
+            staticDefaultFlags = evalV80MultiRegionShell.coyoteTwoStage.stages.staticSynthCmakeFlags;
+            staticCustomFlags = evalV80MultiRegionCustomClockShell.coyoteTwoStage.stages.staticSynthCmakeFlags;
+            cmakeArgs = flags: pkgs.lib.concatMapStringsSep " " pkgs.lib.escapeShellArg flags;
             projectFile = pkgs.writeText "coyote-v80-clock-probe-CMakeLists.txt" ''
               cmake_minimum_required(VERSION 3.16)
               set(CYT_DIR "$ENV{COYOTE_ROOT}")
@@ -1851,23 +1854,11 @@
               flags = "-DSCLK_F:STRING=375";
             }}
             COYOTE_ROOT=${coyote} ${pkgs.cmake}/bin/cmake \
-              -S ${project} -B "$TMPDIR/static-333" \
-              -DFDEV_NAME:STRING=v80 \
-              -DBUILD_APP:STRING=0 -DBUILD_STATIC:STRING=1 -DBUILD_SHELL:STRING=0 \
-              -DEN_PR:STRING=0 -DEN_SHELL_PBLOCK:STRING=0 \
-              -DN_CONFIG:STRING=1 -DN_REGIONS:STRING=3 \
-              -DPCIE_GEN:STRING=4 \
-              -DSCLK_F:STRING=${evalV80MultiRegionShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz}
+              -S ${project} -B "$TMPDIR/static-333" ${cmakeArgs staticDefaultFlags}
             test "$(<"$TMPDIR/static-333/effective-sclk.txt")" = \
               ${evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz}
             COYOTE_ROOT=${coyote} ${pkgs.cmake}/bin/cmake \
-              -S ${project} -B "$TMPDIR/static-375" \
-              -DFDEV_NAME:STRING=v80 \
-              -DBUILD_APP:STRING=0 -DBUILD_STATIC:STRING=1 -DBUILD_SHELL:STRING=0 \
-              -DEN_PR:STRING=0 -DEN_SHELL_PBLOCK:STRING=0 \
-              -DN_CONFIG:STRING=1 -DN_REGIONS:STRING=3 \
-              -DPCIE_GEN:STRING=4 \
-              -DSCLK_F:STRING=${evalV80MultiRegionCustomClockShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz}
+              -S ${project} -B "$TMPDIR/static-375" ${cmakeArgs staticCustomFlags}
             test "$(<"$TMPDIR/static-375/effective-sclk.txt")" = \
               ${evalV80MultiRegionCustomClockShell.coyoteTwoStage.shellClockFrequencyMHz}
             touch "$out"

@@ -1372,6 +1372,7 @@ let
       passthru.coyoteTwoStage = contract // {
         stages = {
           staticSynth = regionStaticSynthesis;
+          staticSynthCmakeFlags = if generateRegionStatic then staticSynthesisCmakeFlags else [ ];
           inherit residentShellSynthesis synth dynamic;
           implementationInputs = dynamicInputs;
           link = dynamicLink;
