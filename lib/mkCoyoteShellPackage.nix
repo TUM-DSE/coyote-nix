@@ -295,6 +295,17 @@ let
     else
       incrementalReference;
   effectivePcieGeneration = effectiveFlagValue "PCIE_GEN" cmakeFlags;
+  # Mirror Coyote's V80 validation_checks_hw(): shell/app flows coerce an
+  # omitted or 250 MHz SCLK_F to 333 MHz, while other explicit frequencies win.
+  # The region-matched static checkpoint must use that exact shell clock.
+  requestedStaticClockFrequency = effectiveFlagValue "SCLK_F" cmakeFlags;
+  effectiveShellClockFrequency =
+    if boardProfile.board != "v80" then
+      null
+    else if requestedStaticClockFrequency == null || requestedStaticClockFrequency == "250" then
+      "333"
+    else
+      requestedStaticClockFrequency;
   implementationPcieGeneration =
     if effectivePcieGeneration == null then
       "4"
@@ -322,6 +333,7 @@ let
     "N_CONFIG"
     "N_REGIONS"
     "PCIE_GEN"
+    "SCLK_F"
     "STATIC_PATH"
   ];
   isNamedCmakeFlag = name: flag: lib.hasPrefix "-D${name}=" flag || lib.hasPrefix "-D${name}:" flag;
@@ -334,6 +346,7 @@ let
       "-DN_CONFIG:STRING=${checkedConfigFlag}"
       "-DN_REGIONS:STRING=${checkedRegionFlag}"
       "-DPCIE_GEN:STRING=${implementationPcieGeneration}"
+      "-DSCLK_F:STRING=${effectiveShellClockFrequency}"
       "-DBUILD_APP:STRING=0"
       "-DBUILD_STATIC:STRING=1"
       "-DBUILD_SHELL:STRING=0"
@@ -427,6 +440,9 @@ let
         staticPath = selectedStaticPath;
         staticCheckpoint = selectedStaticCheckpoint;
         staticCheckpointGeneratedForTopology = generateRegionStatic;
+        shellClockFrequencyMHz = effectiveShellClockFrequency;
+        staticCheckpointClockFrequencyMHz =
+          if generateRegionStatic then effectiveShellClockFrequency else null;
         caller = provenance;
       }
       // subdivisionProvenance;
@@ -686,6 +702,9 @@ let
         staticPath = selectedStaticPath;
         staticCheckpoint = selectedStaticCheckpoint;
         staticCheckpointGeneratedForTopology = generateRegionStatic;
+        shellClockFrequencyMHz = effectiveShellClockFrequency;
+        staticCheckpointClockFrequencyMHz =
+          if generateRegionStatic then effectiveShellClockFrequency else null;
         caller = provenance;
       };
     }
@@ -1252,6 +1271,9 @@ let
     staticPath = selectedStaticPath;
     staticCheckpoint = selectedStaticCheckpoint;
     staticCheckpointGeneratedForTopology = generateRegionStatic;
+    shellClockFrequencyMHz = effectiveShellClockFrequency;
+    staticCheckpointClockFrequencyMHz =
+      if generateRegionStatic then effectiveShellClockFrequency else null;
     strict = checkedStrict;
     inherit shellCmakeFlags shellSynthesisCmakeFlags;
     synthesisAnalysis = {

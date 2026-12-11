@@ -441,6 +441,36 @@
             regions = 3;
           };
         };
+        evalV80MultiRegionDefaultClockShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-default-clock-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          cmakeFlags = [ "-DSCLK_F:STRING=250" ];
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
+        evalV80MultiRegionCustomClockShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-custom-clock-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          cmakeFlags = [ "-DSCLK_F:STRING=375" ];
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
         evalV80MultiRegionApp = coyoteNixLib.mkCoyoteAppPackage {
           inherit pkgs;
           tools = evalTools;
@@ -1768,6 +1798,81 @@
               touch "$out"
             '';
 
+        checks.v80-static-clock-configuration =
+          let
+            projectFile = pkgs.writeText "coyote-v80-clock-probe-CMakeLists.txt" ''
+              cmake_minimum_required(VERSION 3.16)
+              set(CYT_DIR "$ENV{COYOTE_ROOT}")
+              list(APPEND CMAKE_MODULE_PATH "''${CYT_DIR}/cmake")
+              find_package(CoyoteHW REQUIRED)
+              project(coyote_v80_clock_probe NONE)
+              validation_checks_hw()
+              file(WRITE "''${CMAKE_BINARY_DIR}/effective-sclk.txt" "''${SCLK_F}")
+            '';
+            project = pkgs.runCommand "coyote-v80-clock-probe-project" { } ''
+              mkdir -p "$out"
+              cp ${projectFile} "$out/CMakeLists.txt"
+            '';
+            configure =
+              {
+                name,
+                expected,
+                flags,
+              }:
+              ''
+                COYOTE_ROOT=${coyote} ${pkgs.cmake}/bin/cmake \
+                  -S ${project} -B "$TMPDIR/${name}" \
+                  -DFDEV_NAME:STRING=v80 \
+                  -DBUILD_APP:STRING=0 -DBUILD_STATIC:STRING=0 -DBUILD_SHELL:STRING=1 \
+                  -DEN_PR:STRING=1 -DEN_SHELL_PBLOCK:STRING=0 \
+                  -DN_CONFIG:STRING=1 -DN_REGIONS:STRING=3 \
+                  -DPCIE_GEN:STRING=4 ${flags}
+                test "$(<"$TMPDIR/${name}/effective-sclk.txt")" = ${pkgs.lib.escapeShellArg expected}
+              '';
+          in
+          pkgs.runCommand "v80-static-clock-configuration" { nativeBuildInputs = [ pkgs.cmake ]; } ''
+            mkdir -p "$TMPDIR/fake-vivado/bin"
+            touch "$TMPDIR/fake-vivado/bin/vivado"
+            chmod +x "$TMPDIR/fake-vivado/bin/vivado"
+            export XILINX_VIVADO="$TMPDIR/fake-vivado"
+            ${configure {
+              name = "default";
+              expected = "333";
+              flags = "";
+            }}
+            ${configure {
+              name = "coerced-250";
+              expected = "333";
+              flags = "-DSCLK_F:STRING=250";
+            }}
+            ${configure {
+              name = "custom-375";
+              expected = "375";
+              flags = "-DSCLK_F:STRING=375";
+            }}
+            COYOTE_ROOT=${coyote} ${pkgs.cmake}/bin/cmake \
+              -S ${project} -B "$TMPDIR/static-333" \
+              -DFDEV_NAME:STRING=v80 \
+              -DBUILD_APP:STRING=0 -DBUILD_STATIC:STRING=1 -DBUILD_SHELL:STRING=0 \
+              -DEN_PR:STRING=0 -DEN_SHELL_PBLOCK:STRING=0 \
+              -DN_CONFIG:STRING=1 -DN_REGIONS:STRING=3 \
+              -DPCIE_GEN:STRING=4 \
+              -DSCLK_F:STRING=${evalV80MultiRegionShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz}
+            test "$(<"$TMPDIR/static-333/effective-sclk.txt")" = \
+              ${evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz}
+            COYOTE_ROOT=${coyote} ${pkgs.cmake}/bin/cmake \
+              -S ${project} -B "$TMPDIR/static-375" \
+              -DFDEV_NAME:STRING=v80 \
+              -DBUILD_APP:STRING=0 -DBUILD_STATIC:STRING=1 -DBUILD_SHELL:STRING=0 \
+              -DEN_PR:STRING=0 -DEN_SHELL_PBLOCK:STRING=0 \
+              -DN_CONFIG:STRING=1 -DN_REGIONS:STRING=3 \
+              -DPCIE_GEN:STRING=4 \
+              -DSCLK_F:STRING=${evalV80MultiRegionCustomClockShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz}
+            test "$(<"$TMPDIR/static-375/effective-sclk.txt")" = \
+              ${evalV80MultiRegionCustomClockShell.coyoteTwoStage.shellClockFrequencyMHz}
+            touch "$out"
+          '';
+
         checks.region-checkpoint-copy = pkgs.runCommand "region-checkpoint-copy" { } ''
           helper=${./nix/tools/copy-config-region-checkpoints.sh}
           source="$TMPDIR/source"
@@ -1847,6 +1952,18 @@
               regions = 3;
             };
           assert builtins.elem "-DN_REGIONS:STRING=3" evalV80MultiRegionShell.coyoteTwoStage.shellCmakeFlags;
+          assert evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz == "333";
+          assert
+            evalV80MultiRegionShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz
+            == evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz;
+          assert evalV80MultiRegionDefaultClockShell.coyoteTwoStage.shellClockFrequencyMHz == "333";
+          assert
+            evalV80MultiRegionDefaultClockShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz
+            == evalV80MultiRegionDefaultClockShell.coyoteTwoStage.shellClockFrequencyMHz;
+          assert evalV80MultiRegionCustomClockShell.coyoteTwoStage.shellClockFrequencyMHz == "375";
+          assert
+            evalV80MultiRegionCustomClockShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz
+            == evalV80MultiRegionCustomClockShell.coyoteTwoStage.shellClockFrequencyMHz;
           assert
             evalV80MultiRegionShell.coyoteTwoStage.expectedBitstreams == [
               "cyt_top.pdi"
