@@ -29,7 +29,10 @@ interface supports one complete configuration with 1–15 V80 regions.
 Pass `layout.cmakeFlags` to both shell and application package constructors,
 `layout.topology` as `implementation.topology`, and retain `layout.description`
 in caller provenance. Your CMake project must honor the supplied `N_REGIONS`
-and `FPLAN_PATH` and register one application per region. Its default can
+and `FPLAN_PATH` and register one application per region. The generated flags
+also enable `VALIDATE_REGION_LAYOUT` for the native linked-device safety gate;
+that gate is additional to the evaluation checks and final physical signoff.
+Its default can
 remain the existing one-region layout when these flags are absent. An
 application configuration supplies all regions against the shell's exact
 locked checkpoint; this API does not provide relocation or target-only

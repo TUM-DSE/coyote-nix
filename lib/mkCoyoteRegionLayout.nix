@@ -193,5 +193,6 @@ builtins.deepSeq checked {
   cmakeFlags = [
     "-DN_REGIONS:STRING=${toString topology.regions}"
     "-DFPLAN_PATH:FILEPATH=${floorplan}"
+    "-DVALIDATE_REGION_LAYOUT:BOOL=ON"
   ];
 }
