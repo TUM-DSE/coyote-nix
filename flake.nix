@@ -529,6 +529,18 @@
             };
           }).coyoteTwoStage.physical.units.config_0.link.drvPath
         );
+        invalidV80AppRegionFlagEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteAppPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-app-region-flag";
+            shellPackage = evalV80MultiRegionShell;
+            cmakeFlags = [ "-DN_REGIONS:STRING=2" ];
+          }).coyoteTwoStage.physical.stages.link.drvPath
+        );
         invalidV80AppTopologyEval = builtins.tryEval (
           (coyoteNixLib.mkCoyoteAppPackage {
             inherit pkgs;
@@ -1678,6 +1690,50 @@
 
         checks.region-layout = import ./tests/region-layout.nix { inherit pkgs; };
 
+        checks.region-staged-inputs =
+          let
+            shellCheckpoints = evalV80MultiRegionShell.coyoteTwoStage.physical.synthesizedCheckpoints;
+            appCheckpoints = evalV80MultiRegionApp.coyoteTwoStage.physical.stages.synthesizedCheckpoints;
+            stageHelpers = import ./lib/coyoteHwStageHelpers.nix {
+              inherit pkgs;
+              tools = evalTools;
+              coyoteRoot = ./.;
+              hwSource = ./.;
+              xilinxShareRoot = "/nonexistent/xilinx";
+              requiresVitisHls = false;
+            };
+            prepare =
+              { label, paths }:
+              ''
+                mkdir -p "$TMPDIR/${label}-source" "$TMPDIR/${label}-import"
+                ${pkgs.lib.concatMapStringsSep "\n" (path: ''
+                  mkdir -p "$TMPDIR/${label}-source/$(dirname ${pkgs.lib.escapeShellArg path})"
+                  printf '%s\n' ${pkgs.lib.escapeShellArg "fixture:${path}"} \
+                    > "$TMPDIR/${label}-source/${path}"
+                '') paths}
+                ${stageHelpers.importStageFiles {
+                  previousStage = "$TMPDIR/${label}-source";
+                  destination = "$TMPDIR/${label}-import";
+                  inherit paths;
+                }}
+                ${pkgs.lib.concatMapStringsSep "\n" (path: ''
+                  test -f "$TMPDIR/${label}-import/${path}"
+                  test "$(<"$TMPDIR/${label}-import/${path}")" = ${pkgs.lib.escapeShellArg "fixture:${path}"}
+                '') paths}
+              '';
+          in
+          pkgs.runCommand "multi-region-staged-inputs" { } ''
+            ${prepare {
+              label = "shell";
+              paths = shellCheckpoints;
+            }}
+            ${prepare {
+              label = "app";
+              paths = appCheckpoints;
+            }}
+            touch "$out"
+          '';
+
         checks.two-stage-packages-eval =
           assert !evalV80App.coyoteTwoStage.elaboration.enabled;
           assert evalV80ElaboratedApp.coyoteTwoStage.elaboration.enabled;
@@ -1756,6 +1812,7 @@
           assert !invalidV80RegionLimitEval.success;
           assert !invalidU280MultiRegionEval.success;
           assert !invalidV80ShellRegionFlagEval.success;
+          assert !invalidV80AppRegionFlagEval.success;
           assert !invalidV80AppTopologyEval.success;
           assert evalV80Shell.coyoteTwoStage.kind == "shell";
           assert !evalV80Shell.coyoteTwoStage.physical.combineOptPlace;

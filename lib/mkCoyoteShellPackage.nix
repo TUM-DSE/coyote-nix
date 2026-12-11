@@ -567,8 +567,8 @@ let
     expectedPaths = [
       "export.cmake"
       "checkpoints/shell/shell_synthed.dcp"
-      "checkpoints/config_0/user_synthed_c0_0.dcp"
-    ];
+    ]
+    ++ map (region: "checkpoints/config_0/user_synthed_c0_${toString region}.dcp") regionIds;
     extraInstallPhase = installCheckpointReports {
       checkpointDirs = [
         "shell"
@@ -699,7 +699,10 @@ let
           cp ${staticPath}/static_routed_locked_${boardProfile.platform}.dcp \
             "$out/checkpoints/static_routed_locked_${boardProfile.platform}.dcp"
           cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
-          cp ${synth}/checkpoints/config_0/user_synthed_c0_0.dcp "$out/checkpoints/config_0/"
+          ${lib.concatMapStringsSep "\n" (region: ''
+            cp ${synth}/checkpoints/config_0/user_synthed_c0_${toString region}.dcp \
+              "$out/checkpoints/config_0/"
+          '') regionIds}
         '';
       }
     else
@@ -707,8 +710,8 @@ let
 
   synthesizedCheckpoints = [
     "checkpoints/shell/shell_synthed.dcp"
-    "checkpoints/config_0/user_synthed_c0_0.dcp"
-  ];
+  ]
+  ++ map (region: "checkpoints/config_0/user_synthed_c0_${toString region}.dcp") regionIds;
 
   # Copies a stage's reports, which not every stage writes.
   installReports = directory: ''
@@ -921,7 +924,10 @@ let
         ''
       }
       cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
-      cp ${synth}/checkpoints/config_0/user_synthed_c0_0.dcp "$out/checkpoints/config_0/"
+      ${lib.concatMapStringsSep "\n" (region: ''
+        cp ${synth}/checkpoints/config_0/user_synthed_c0_${toString region}.dcp \
+          "$out/checkpoints/config_0/"
+      '') regionIds}
       ${lib.optionalString (boardProfile.fpgaArchitecture == "versal") ''
         cp ${staticPath}/static_synthed_${boardProfile.platform}_gen${toString implementationPcieGeneration}.dcp \
           "$out/${staticSynthesizedCheckpoint}"
@@ -1199,6 +1205,7 @@ let
               gate = incrementalGate;
             };
           };
+      synthesizedCheckpoints = synthesizedCheckpoints;
       units = {
         config_0 = {
           inputs = dynamicInputs;

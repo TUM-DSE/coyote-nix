@@ -131,7 +131,7 @@ let
     ;
 
   enShellPblock = if boardProfile.twoStage.enShellPblock then "1" else "0";
-  appCmakeFlags = cmakeFlags ++ [
+  appCmakeFlags = (if checkedAppRegionFlag then cmakeFlags else [ ]) ++ [
     "-DFDEV_NAME:STRING=${boardProfile.platform}"
     "-DBUILD_APP:STRING=1"
     "-DBUILD_STATIC:STRING=0"
@@ -213,6 +213,15 @@ let
       throw "coyote-nix: application topology must exactly match the exported shell topology"
     else
       implementationTopology;
+  appRegionFlag = effectiveFlagValue "N_REGIONS" cmakeFlags;
+  checkedAppRegionFlag =
+    if appRegionFlag != null && appRegionFlag != toString checkedParentTopology.regions then
+      throw "coyote-nix: N_REGIONS CMake flag must match the exact shell topology"
+    else
+      true;
+  appSynthesizedCheckpoints = map (
+    region: "checkpoints/config_0/user_synthed_c0_${toString region}.dcp"
+  ) (lib.range 0 (checkedParentTopology.regions - 1));
   # Vivado 2025.1's router segfaults while building its netlist for V80
   # designs with a reconfigurable partition when it uses several threads
   # (route_design, Phase 1, rt::HARTNetlistBldrBase::buildNetlist). One
@@ -527,9 +536,7 @@ let
       "make project"
       "make synth"
     ];
-    expectedPaths = [
-      "checkpoints/config_0/user_synthed_c0_0.dcp"
-    ];
+    expectedPaths = appSynthesizedCheckpoints;
     nativeBuildInputs = stageNativeBuildInputs;
     extraInstallPhase = installCheckpointReports {
       checkpointDirs = [ "config_0" ];
@@ -543,8 +550,9 @@ let
     cp ${shellPackage}/export.cmake "$out/export.cmake"
     cp ${shellPackage}/checkpoints/shell_routed_locked.dcp \
       "$out/checkpoints/shell_routed_locked.dcp"
-    cp ${synth}/checkpoints/config_0/user_synthed_c0_0.dcp \
-      "$out/checkpoints/config_0/user_synthed_c0_0.dcp"
+    ${lib.concatMapStringsSep "\n" (checkpoint: ''
+      cp ${synth}/${checkpoint} "$out/${checkpoint}"
+    '') appSynthesizedCheckpoints}
     cp ${shellPackage}/metadata/shell.json "$out/metadata/shell.json"
     cp ${shellPackage}/metadata/compatibility-id "$out/metadata/compatibility-id"
   '';
@@ -602,7 +610,7 @@ let
     cmakeFlags = appImplementationBaseFlags ++ [ "-DSHELL_PATH=${implementationInputs}" ];
     preBuildSetup = importStageFiles {
       previousStage = implementationInputs;
-      paths = [ "checkpoints/config_0/user_synthed_c0_0.dcp" ];
+      paths = appSynthesizedCheckpoints;
     };
     buildCommands = [
       "make app_link"
@@ -1029,6 +1037,7 @@ let
       directives = implementationDirectives;
       inherit combineOptPlace;
       stages = {
+        synthesizedCheckpoints = appSynthesizedCheckpoints;
         inputs = implementationInputs;
         inherit
           link
