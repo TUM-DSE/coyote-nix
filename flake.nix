@@ -1952,6 +1952,9 @@
               regions = 3;
             };
           assert builtins.elem "-DN_REGIONS:STRING=3" evalV80MultiRegionShell.coyoteTwoStage.shellCmakeFlags;
+          assert evalV80MultiRegionShell.coyoteTwoStage.stages.staticSynth != null;
+          assert evalV80MultiRegionExternalStaticShell.coyoteTwoStage.stages.staticSynth == null;
+          assert evalV80Shell.coyoteTwoStage.stages.staticSynth == null;
           assert evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz == "333";
           assert
             evalV80MultiRegionShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz

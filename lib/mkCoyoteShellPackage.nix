@@ -1371,6 +1371,7 @@ let
     extraAttrs = {
       passthru.coyoteTwoStage = contract // {
         stages = {
+          staticSynth = regionStaticSynthesis;
           inherit residentShellSynthesis synth dynamic;
           implementationInputs = dynamicInputs;
           link = dynamicLink;
