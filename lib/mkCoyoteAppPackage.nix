@@ -35,6 +35,29 @@ let
       shellContract
     else
       throw "coyote-nix: mkCoyoteAppPackage requires an EN_PR shell contract";
+  parentTopology =
+    shellContract.topology or {
+      configurations = 1;
+      regions = 1;
+    };
+  checkedParentTopology =
+    if
+      !(builtins.isAttrs parentTopology)
+      ||
+        builtins.attrNames parentTopology != [
+          "configurations"
+          "regions"
+        ]
+      || parentTopology.configurations != 1
+      || !builtins.isInt parentTopology.regions
+      || parentTopology.regions < 1
+      || parentTopology.regions > 15
+    then
+      throw "coyote-nix: application requires a shell with one configuration and 1..15 regions"
+    else if shellContract.board != "v80" && parentTopology.regions != 1 then
+      throw "coyote-nix: multi-region applications are supported only on V80"
+    else
+      parentTopology;
   boardName =
     if board == null then
       checkedShellContract.board
@@ -118,7 +141,9 @@ let
     "-DSHELL_PATH=${shellPackage}"
   ];
 
-  appExpectedBitstreams = boardProfile.twoStage.appExpectedBitstreams;
+  appExpectedBitstreams = map (
+    region: "config_0/vfpga_c0_${toString region}.${boardProfile.twoStage.appPartialExtension}"
+  ) (lib.range 0 (checkedParentTopology.regions - 1));
   isImplementationPolicyFlag = flag: builtins.match "^-DSHELL_PATH(:[^=]+)?=.*$" flag != null;
   appImplementationBaseFlags =
     builtins.filter (flag: !isImplementationPolicyFlag flag) appCmakeFlags
@@ -169,21 +194,25 @@ let
     finalRoute = "project";
   };
   implementationDirectives = defaultDirectives // (implementation.directives or { });
-  implementationTopology =
-    implementation.topology or {
-      configurations = 1;
-      regions = 1;
-    };
+  implementationTopology = implementation.topology or checkedParentTopology;
   checkedImplementationTopology =
     if
-      implementationTopology == {
-        configurations = 1;
-        regions = 1;
-      }
+      !(builtins.isAttrs implementationTopology)
+      ||
+        builtins.attrNames implementationTopology != [
+          "configurations"
+          "regions"
+        ]
+      || implementationTopology.configurations != 1
+      || !builtins.isInt implementationTopology.regions
+      || implementationTopology.regions < 1
+      || implementationTopology.regions > 15
     then
-      implementationTopology
+      throw "coyote-nix: application topology must request one configuration and 1..15 regions"
+    else if implementationTopology != checkedParentTopology then
+      throw "coyote-nix: application topology must exactly match the exported shell topology"
     else
-      throw "coyote-nix: immutable physical staging currently supports exactly one configuration and one region";
+      implementationTopology;
   # Vivado 2025.1's router segfaults while building its netlist for V80
   # designs with a reconfigurable partition when it uses several threads
   # (route_design, Phase 1, rt::HARTNetlistBldrBase::buildNetlist). One
@@ -293,7 +322,10 @@ let
        and .board == $board
        and .fpgaArchitecture == $architecture
        and .xilinxVersion == $xilinxVersion
-       and .flow.enPr == true' \
+       and .flow.enPr == true
+       and .topology.configurations == 1
+       and .topology.regions == ${toString checkedParentTopology.regions}
+       and .applicationTopology.regionCount == ${toString checkedParentTopology.regions}' \
       ${shellPackage}/metadata/shell.json >/dev/null
 
     expected_export_sha256="$(jq -r '.compatibility.exportCmakeSha256' ${shellPackage}/metadata/shell.json)"
@@ -341,6 +373,7 @@ let
       kind = "coyote-app";
       inherit version xilinxVersion;
       board = boardProfile.board;
+      topology = checkedImplementationTopology;
       platform = boardProfile.platform;
       coyotePlatform = boardProfile.coyotePlatform;
       fpgaArchitecture = boardProfile.fpgaArchitecture;
@@ -953,6 +986,7 @@ let
     hardwareSource = toString hwSource;
     shellPath = toString shellPackage;
     expectedBitstreams = appExpectedBitstreams;
+    topology = checkedImplementationTopology;
     metadataPath = "metadata/app.json";
     shellMetadataPath = "metadata/shell.json";
     inherit appCmakeFlags shellPackage;

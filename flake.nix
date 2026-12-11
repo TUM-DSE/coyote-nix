@@ -427,6 +427,123 @@
             maxPaths = 64;
           };
         };
+        evalV80MultiRegionShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
+        evalV80MultiRegionApp = coyoteNixLib.mkCoyoteAppPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-app";
+          shellPackage = evalV80MultiRegionShell;
+        };
+        evalV80MaxRegionShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-max-region-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          implementation.topology = {
+            configurations = 1;
+            regions = 15;
+          };
+        };
+        invalidV80TopologyEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteShellPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-topology-shell";
+            board = "v80";
+            xilinxVersion = "site-selected-v80-build-version";
+            implementation.topology = {
+              configurations = 2;
+              regions = 3;
+            };
+          }).coyoteTwoStage.topology
+        );
+        invalidV80RegionLimitEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteShellPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-region-limit-shell";
+            board = "v80";
+            xilinxVersion = "site-selected-v80-build-version";
+            implementation.topology = {
+              configurations = 1;
+              regions = 16;
+            };
+          }).coyoteTwoStage.physical.units.config_0.link.drvPath
+        );
+        invalidU280MultiRegionEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteShellPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-u280-multi-region-shell";
+            board = "u280";
+            xilinxVersion = "2023.2";
+            implementation.topology = {
+              configurations = 1;
+              regions = 2;
+            };
+          }).coyoteTwoStage.topology
+        );
+        invalidV80ShellRegionFlagEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteShellPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-region-flag-shell";
+            board = "v80";
+            xilinxVersion = "site-selected-v80-build-version";
+            cmakeFlags = [ "-DN_REGIONS:STRING=2" ];
+            implementation.topology = {
+              configurations = 1;
+              regions = 3;
+            };
+          }).coyoteTwoStage.physical.units.config_0.link.drvPath
+        );
+        invalidV80AppTopologyEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteAppPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-multi-region-app";
+            shellPackage = evalV80MultiRegionShell;
+            implementation.topology = {
+              configurations = 1;
+              regions = 2;
+            };
+          }).coyoteTwoStage.topology
+        );
         evalV80ShellRetuned = coyoteNixLib.mkCoyoteShellPackage {
           inherit pkgs;
           tools = evalTools;
@@ -1607,6 +1724,39 @@
           assert evalU280Shell.coyoteTwoStage.physical.units.shell ? validate;
           assert evalU280Shell.coyoteTwoStage.physical.units ? config_0;
           assert evalU280Shell.coyoteTwoStage.physical.units.config_0 ? finalize;
+          assert
+            evalV80MultiRegionShell.coyoteTwoStage.topology == {
+              configurations = 1;
+              regions = 3;
+            };
+          assert builtins.elem "-DN_REGIONS:STRING=3" evalV80MultiRegionShell.coyoteTwoStage.shellCmakeFlags;
+          assert
+            evalV80MultiRegionShell.coyoteTwoStage.expectedBitstreams == [
+              "cyt_top.pdi"
+              "config_0/vfpga_c0_0.pdi"
+              "config_0/vfpga_c0_1.pdi"
+              "config_0/vfpga_c0_2.pdi"
+            ];
+          assert evalV80MaxRegionShell.coyoteTwoStage.topology.regions == 15;
+          assert builtins.length evalV80MaxRegionShell.coyoteTwoStage.expectedBitstreams == 16;
+          assert builtins.elem "config_0/vfpga_c0_14.pdi"
+            evalV80MaxRegionShell.coyoteTwoStage.expectedBitstreams;
+          assert
+            evalV80MultiRegionApp.coyoteTwoStage.topology == {
+              configurations = 1;
+              regions = 3;
+            };
+          assert
+            evalV80MultiRegionApp.coyoteTwoStage.expectedBitstreams == [
+              "config_0/vfpga_c0_0.pdi"
+              "config_0/vfpga_c0_1.pdi"
+              "config_0/vfpga_c0_2.pdi"
+            ];
+          assert !invalidV80TopologyEval.success;
+          assert !invalidV80RegionLimitEval.success;
+          assert !invalidU280MultiRegionEval.success;
+          assert !invalidV80ShellRegionFlagEval.success;
+          assert !invalidV80AppTopologyEval.success;
           assert evalV80Shell.coyoteTwoStage.kind == "shell";
           assert !evalV80Shell.coyoteTwoStage.physical.combineOptPlace;
           assert

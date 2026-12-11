@@ -37,19 +37,27 @@ let
   combineOptPlace = board == "u280" && xilinxVersion == "2023.2";
   collectPhysicalQorAssessment = !combineOptPlace;
   checkedSubdivisionReference =
-    if subdivisionReference == null then null
+    if subdivisionReference == null then
+      null
     else if board != "u280" then
       throw "coyote-nix: subdivisionReference supports only u280"
-    else if !(builtins.isAttrs subdivisionReference)
+    else if
+      !(builtins.isAttrs subdivisionReference)
       || !(subdivisionReference ? checkpoint)
       || !(subdivisionReference ? staticCheckpoint)
       || !(subdivisionReference ? checkpointSha256)
-      || !(subdivisionReference ? staticCheckpointSha256) then
+      || !(subdivisionReference ? staticCheckpointSha256)
+    then
       throw "coyote-nix: subdivisionReference requires checkpoint, staticCheckpoint and their Sha256 fields"
-    else if !(builtins.all (hash: builtins.isString hash && builtins.match "[0-9a-f]{64}" hash != null)
-      [ subdivisionReference.checkpointSha256 subdivisionReference.staticCheckpointSha256 ]) then
+    else if
+      !(builtins.all (hash: builtins.isString hash && builtins.match "[0-9a-f]{64}" hash != null) [
+        subdivisionReference.checkpointSha256
+        subdivisionReference.staticCheckpointSha256
+      ])
+    then
       throw "coyote-nix: subdivisionReference SHA256 values must be lowercase hexadecimal"
-    else subdivisionReference;
+    else
+      subdivisionReference;
   hasSubdivisionParent = boardProfile.fpgaArchitecture == "ultrascale_plus";
   subdivisionProvenance = lib.optionalAttrs (checkedSubdivisionReference != null) {
     subdivisionReference = {
@@ -152,6 +160,7 @@ let
           ;
       };
   shellBaseCmakeFlags = cmakeFlags ++ [
+    "-DN_REGIONS:STRING=${checkedRegionFlag}"
     "-DFDEV_NAME:STRING=${boardProfile.platform}"
     "-DBUILD_APP:STRING=0"
     "-DBUILD_STATIC:STRING=0"
@@ -173,15 +182,33 @@ let
     "-DTIMING_ORACLE_MAX_PATHS:STRING=${toString timingOraclePolicy.maxPaths}"
   ];
 
-  shellExpectedBitstreams = boardProfile.twoStage.shellExpectedBitstreams;
+  regionIds = lib.range 0 (checkedImplementationTopology.regions - 1);
+  shellExpectedBitstreams =
+    lib.filter (
+      artifact: !(lib.hasPrefix "config_0/vfpga_c0_" artifact)
+    ) boardProfile.twoStage.shellExpectedBitstreams
+    ++ map (
+      region: "config_0/vfpga_c0_${toString region}.${boardProfile.twoStage.appPartialExtension}"
+    ) regionIds;
   shellImplementationBaseFlags = shellCmakeFlags ++ [
     "-DIMMUTABLE_IMPLEMENTATION_STAGES:BOOL=ON"
   ];
-  effectiveFlagValue = name: flags:
-    let matches = builtins.filter (entry: entry != null) (map (flag:
-      builtins.match "^-D${name}(:[^=]+)?=(.*)$" flag) flags);
-    in if matches == [ ] then null else builtins.elemAt (lib.last matches) 1;
-  flagIsTrue = value: builtins.elem value [ "1" "ON" "TRUE" "YES" ];
+  effectiveFlagValue =
+    name: flags:
+    let
+      matches = builtins.filter (entry: entry != null) (
+        map (flag: builtins.match "^-D${name}(:[^=]+)?=(.*)$" flag) flags
+      );
+    in
+    if matches == [ ] then null else builtins.elemAt (lib.last matches) 1;
+  flagIsTrue =
+    value:
+    builtins.elem value [
+      "1"
+      "ON"
+      "TRUE"
+      "YES"
+    ];
   optimizedCompatibility = flagIsTrue (effectiveFlagValue "BUILD_OPT" cmakeFlags);
   implementationEnforceTiming = implementation.enforceTiming or null;
   checkedImplementationEnforceTiming =
@@ -198,9 +225,9 @@ let
     if !builtins.isBool strict then
       throw "coyote-nix: strict must be a Boolean"
     else
-      lib.warnIf (implementation ? signoffClassification)
-        "coyote-nix: implementation.signoffClassification is no longer used and is ignored"
-        strict;
+      lib.warnIf (
+        implementation ? signoffClassification
+      ) "coyote-nix: implementation.signoffClassification is no longer used and is ignored" strict;
   defaultDirectives = {
     opt = "project";
     place = "project";
@@ -210,32 +237,69 @@ let
     finalRoute = "project";
   };
   implementationDirectives = defaultDirectives // (implementation.directives or { });
-  implementationTopology = implementation.topology or { configurations = 1; regions = 1; };
+  implementationTopology =
+    implementation.topology or {
+      configurations = 1;
+      regions = 1;
+    };
   checkedImplementationTopology =
-    if implementationTopology == { configurations = 1; regions = 1; } then implementationTopology else
-      throw "coyote-nix: staged implementation currently supports exactly one configuration and one region";
+    if
+      !(builtins.isAttrs implementationTopology)
+      ||
+        builtins.attrNames implementationTopology != [
+          "configurations"
+          "regions"
+        ]
+      || !builtins.isInt implementationTopology.configurations
+      || !builtins.isInt implementationTopology.regions
+      || implementationTopology.configurations != 1
+      || implementationTopology.regions < 1
+      || implementationTopology.regions > 15
+    then
+      throw "coyote-nix: implementation.topology must request one configuration and 1..15 regions"
+    else if boardProfile.board != "v80" && implementationTopology.regions != 1 then
+      throw "coyote-nix: multi-region implementation topology is supported only on V80"
+    else
+      implementationTopology;
+  regionFlag = effectiveFlagValue "N_REGIONS" cmakeFlags;
+  checkedRegionFlag =
+    if regionFlag != null && regionFlag != toString checkedImplementationTopology.regions then
+      throw "coyote-nix: N_REGIONS CMake flag must match implementation.topology.regions"
+    else
+      toString checkedImplementationTopology.regions;
   # Vivado 2025.1's router segfaults while building its netlist for V80
   # designs with a reconfigurable partition when it uses several threads
   # (route_design, Phase 1, rt::HARTNetlistBldrBase::buildNetlist). One
   # thread routes the same checkpoint cleanly, so routing on the V80 uses one.
-  routeCores =
-    phase: cores: if boardProfile.board == "v80" && phase == "route" then 1 else cores;
+  routeCores = phase: cores: if boardProfile.board == "v80" && phase == "route" then 1 else cores;
   implementationCores = implementation.resources.cores or 8;
-  checkedImplementationCores = if builtins.isInt implementationCores && implementationCores > 0 then
-    implementationCores
-  else
-    throw "coyote-nix: implementation.resources.cores must be a positive integer";
+  checkedImplementationCores =
+    if builtins.isInt implementationCores && implementationCores > 0 then
+      implementationCores
+    else
+      throw "coyote-nix: implementation.resources.cores must be a positive integer";
   incrementalReference = implementation.incrementalReference or null;
   checkedIncrementalReference =
-    if incrementalReference == null then null
+    if incrementalReference == null then
+      null
     else if boardProfile.board != "u280" then
       throw "coyote-nix: incremental implementation references support only U280"
     else if !lib.isDerivation incrementalReference then
       throw "coyote-nix: implementation.incrementalReference must be a derivation"
-    else incrementalReference;
+    else
+      incrementalReference;
   effectivePcieGeneration = effectiveFlagValue "PCIE_GEN" cmakeFlags;
-  implementationPcieGeneration = if effectivePcieGeneration == null then "4" else
-    if builtins.elem effectivePcieGeneration [ "4" "5" ] then effectivePcieGeneration else
+  implementationPcieGeneration =
+    if effectivePcieGeneration == null then
+      "4"
+    else if
+      builtins.elem effectivePcieGeneration [
+        "4"
+        "5"
+      ]
+    then
+      effectivePcieGeneration
+    else
       throw "coyote-nix: PCIE_GEN must be 4 or 5";
   shellMetadataBase = pkgs.writeText "${pname}-shell-metadata-base.json" (
     builtins.toJSON {
@@ -244,6 +308,7 @@ let
       kind = "coyote-shell";
       inherit version xilinxVersion;
       board = boardProfile.board;
+      topology = checkedImplementationTopology;
       platform = boardProfile.platform;
       coyotePlatform = boardProfile.coyotePlatform;
       fpgaArchitecture = boardProfile.fpgaArchitecture;
@@ -277,7 +342,8 @@ let
         hardwareSource = toString hwSource;
         staticPath = toString staticPath;
         caller = provenance;
-      } // subdivisionProvenance;
+      }
+      // subdivisionProvenance;
     }
   );
 
@@ -334,6 +400,11 @@ let
       "$out/export.cmake" \
       "$out/metadata/shell-resident.json" \
       "$out/metadata/shell.json"
+    jq -e --argjson regions '${toString checkedImplementationTopology.regions}' \
+      '.topology.configurations == 1
+       and .topology.regions == $regions
+       and .applicationTopology.regionCount == $regions' \
+      "$out/metadata/shell.json" >/dev/null
     rm "$out/metadata/shell-base.json" "$out/metadata/shell-resident.json"
     printf '%s\n' "$compatibility_id" > "$out/metadata/compatibility-id"
   '';
@@ -613,21 +684,26 @@ let
       '';
 
   # Collects the checkpoints a link stage starts from.
-  mkInputBundle = { name, commands }:
+  mkInputBundle =
+    { name, commands }:
     pkgs.runCommand "${pname}-${name}-inputs" { } ''
       mkdir -p "$out/checkpoints/shell" "$out/checkpoints/config_0"
       ${commands}
     '';
 
-  outerInputs = if hasSubdivisionParent && checkedSubdivisionReference == null then mkInputBundle {
-    name = "shell";
-    commands = ''
-      cp ${staticPath}/static_routed_locked_${boardProfile.platform}.dcp \
-        "$out/checkpoints/static_routed_locked_${boardProfile.platform}.dcp"
-      cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
-      cp ${synth}/checkpoints/config_0/user_synthed_c0_0.dcp "$out/checkpoints/config_0/"
-    '';
-  } else null;
+  outerInputs =
+    if hasSubdivisionParent && checkedSubdivisionReference == null then
+      mkInputBundle {
+        name = "shell";
+        commands = ''
+          cp ${staticPath}/static_routed_locked_${boardProfile.platform}.dcp \
+            "$out/checkpoints/static_routed_locked_${boardProfile.platform}.dcp"
+          cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
+          cp ${synth}/checkpoints/config_0/user_synthed_c0_0.dcp "$out/checkpoints/config_0/"
+        '';
+      }
+    else
+      null;
 
   synthesizedCheckpoints = [
     "checkpoints/shell/shell_synthed.dcp"
@@ -642,71 +718,100 @@ let
     fi
   '';
 
-  outerLink = if outerInputs == null then null else mkStage {
-    pname = "${pname}-shell-link";
-    board = boardProfile;
-    inherit xilinxVersion;
-    cores = checkedImplementationCores;
-    cmakeFlags = shellImplementationBaseFlags ++ [ "-DSTATIC_PATH=${outerInputs}/checkpoints" ];
-    preBuildSetup = importStageFiles {
-      previousStage = outerInputs;
-      paths = synthesizedCheckpoints;
-    };
-    buildCommands = [ "vivado -mode tcl -source \"$build_dir/link.tcl\" -notrace" ];
-    expectedPaths = [ "checkpoints/shell_linked.dcp" ];
-    extraInstallPhase = ''
-      mkdir -p "$out/checkpoints"
-      cp "$build_dir/checkpoints/shell_linked.dcp" "$out/checkpoints/"
-      ${installReports "reports"}
-    '';
-  };
+  outerLink =
+    if outerInputs == null then
+      null
+    else
+      mkStage {
+        pname = "${pname}-shell-link";
+        board = boardProfile;
+        inherit xilinxVersion;
+        cores = checkedImplementationCores;
+        cmakeFlags = shellImplementationBaseFlags ++ [ "-DSTATIC_PATH=${outerInputs}/checkpoints" ];
+        preBuildSetup = importStageFiles {
+          previousStage = outerInputs;
+          paths = synthesizedCheckpoints;
+        };
+        buildCommands = [ "vivado -mode tcl -source \"$build_dir/link.tcl\" -notrace" ];
+        expectedPaths = [ "checkpoints/shell_linked.dcp" ];
+        extraInstallPhase = ''
+          mkdir -p "$out/checkpoints"
+          cp "$build_dir/checkpoints/shell_linked.dcp" "$out/checkpoints/"
+          ${installReports "reports"}
+        '';
+      };
 
   # One Vivado implementation phase (opt, place, route or validate) of Coyote's
   # physical_stage target, starting from the predecessor's output checkpoint.
-  mkPhysicalStage = {
-    name, unit, phase, predecessor, inputPath, outputPath, extraFlags,
-    incrementalMode ? "none",
-    extraPreBuildSetup ? "",
-  }:
+  mkPhysicalStage =
+    {
+      name,
+      unit,
+      phase,
+      predecessor,
+      inputPath,
+      outputPath,
+      extraFlags,
+      incrementalMode ? "none",
+      extraPreBuildSetup ? "",
+    }:
     let
       reportPrefix = if phase == "validate" then "shell" else "shell_${phase}";
       reportDirectory = if unit == "config_0" then "reports/config_0" else "reports";
       reportSuffix = if unit == "config_0" then "_c0" else "";
       physicalPath = "${reportDirectory}/${reportPrefix}_physical${reportSuffix}.json";
-    in mkStage {
+    in
+    mkStage {
       pname = "${pname}-${name}-${phase}";
       board = boardProfile;
       inherit xilinxVersion;
       cores = routeCores phase checkedImplementationCores;
       checkTimingLog = false;
-      cmakeFlags = shellImplementationBaseFlags ++ [
-        "-DIMPLEMENTATION_PHASE:STRING=${phase}"
-        "-DIMPLEMENTATION_INPUT_DCP:FILEPATH=$build_dir/${inputPath}"
-        "-DIMPLEMENTATION_OUTPUT_DCP:FILEPATH=$build_dir/${outputPath}"
-        "-DIMPLEMENTATION_COMPLETION_PATH:FILEPATH=$build_dir/checkpoints/${name}_${phase}_complete"
-        "-DIMPLEMENTATION_REPORT_DIR:PATH=$build_dir/${reportDirectory}"
-        "-DIMPLEMENTATION_REPORT_SUFFIX:STRING=${reportSuffix}"
-        "-DIMPLEMENTATION_VALIDATION_SUMMARY:FILEPATH=$build_dir/${reportDirectory}/validation.json"
-        "-DIMPLEMENTATION_TELEMETRY_PATH:FILEPATH=$build_dir/${physicalPath}"
-      ] ++ lib.optionals (incrementalMode != "none") [
-        "-DIMPLEMENTATION_INCREMENTAL_MODE:STRING=${incrementalMode}"
-      ] ++ extraFlags;
+      cmakeFlags =
+        shellImplementationBaseFlags
+        ++ [
+          "-DIMPLEMENTATION_PHASE:STRING=${phase}"
+          "-DIMPLEMENTATION_INPUT_DCP:FILEPATH=$build_dir/${inputPath}"
+          "-DIMPLEMENTATION_OUTPUT_DCP:FILEPATH=$build_dir/${outputPath}"
+          "-DIMPLEMENTATION_COMPLETION_PATH:FILEPATH=$build_dir/checkpoints/${name}_${phase}_complete"
+          "-DIMPLEMENTATION_REPORT_DIR:PATH=$build_dir/${reportDirectory}"
+          "-DIMPLEMENTATION_REPORT_SUFFIX:STRING=${reportSuffix}"
+          "-DIMPLEMENTATION_VALIDATION_SUMMARY:FILEPATH=$build_dir/${reportDirectory}/validation.json"
+          "-DIMPLEMENTATION_TELEMETRY_PATH:FILEPATH=$build_dir/${physicalPath}"
+        ]
+        ++ lib.optionals (incrementalMode != "none") [
+          "-DIMPLEMENTATION_INCREMENTAL_MODE:STRING=${incrementalMode}"
+        ]
+        ++ extraFlags;
       preBuildSetup = ''
         ${importStageFiles {
           previousStage = predecessor;
           paths = [ inputPath ];
         }}
         ${extraPreBuildSetup}
-        ${lib.optionalString (!collectPhysicalQorAssessment && builtins.elem phase [ "opt" "place" ]) ''
-          chmod u+w "$build_dir/base.tcl" "$build_dir/physical_stage.tcl"
-          ${pkgs.python3}/bin/python3 \
-            ${../nix/tools/patch-u280-vivado-2023.2-physical-stage.py} \
-            "$build_dir/base.tcl" "$build_dir/physical_stage.tcl"
-        ''}
+        ${lib.optionalString
+          (
+            !collectPhysicalQorAssessment
+            && builtins.elem phase [
+              "opt"
+              "place"
+            ]
+          )
+          ''
+            chmod u+w "$build_dir/base.tcl" "$build_dir/physical_stage.tcl"
+            ${pkgs.python3}/bin/python3 \
+              ${../nix/tools/patch-u280-vivado-2023.2-physical-stage.py} \
+              "$build_dir/base.tcl" "$build_dir/physical_stage.tcl"
+          ''
+        }
       '';
       buildCommands = [ "make physical_stage" ];
-      expectedPaths = [ outputPath "checkpoints/${name}_${phase}_complete" physicalPath ]
-        ++ lib.optionals (phase == "validate") [ "${reportDirectory}/validation.json" ];
+      expectedPaths = [
+        outputPath
+        "checkpoints/${name}_${phase}_complete"
+        physicalPath
+      ]
+      ++ lib.optionals (phase == "validate") [ "${reportDirectory}/validation.json" ];
       extraInstallPhase = ''
         mkdir -p "$out/$(dirname ${outputPath})"
         cp "$build_dir/${outputPath}" "$out/${outputPath}"
@@ -730,55 +835,91 @@ let
     "-DIMPLEMENTATION_DRC_NAME:STRING=${label}_bitstream_checks"
   ];
 
-  outerOpt = if outerLink == null || combineOptPlace then null else mkPhysicalStage {
-    name = "shell"; unit = "shell"; phase = "opt"; predecessor = outerLink;
-    inputPath = "checkpoints/shell_linked.dcp"; outputPath = "checkpoints/shell_opted.dcp";
-    extraFlags = optFlags;
-  };
-  outerPlace = if outerLink == null then null else mkPhysicalStage {
-    name = "shell"; unit = "shell"; phase = "place";
-    predecessor = if combineOptPlace then outerLink else outerOpt;
-    inputPath = if combineOptPlace then "checkpoints/shell_linked.dcp" else "checkpoints/shell_opted.dcp";
-    outputPath = "checkpoints/shell_phys_opted.dcp";
-    extraFlags = placeFlags;
-  };
-  outerRoute = if outerPlace == null then null else mkPhysicalStage {
-    name = "shell"; unit = "shell"; phase = "route"; predecessor = outerPlace;
-    inputPath = "checkpoints/shell_phys_opted.dcp";
-    outputPath = "checkpoints/shell_routed_unvalidated.dcp";
-    extraFlags = routeFlags;
-  };
-  outerValidate = if outerRoute == null then null else mkPhysicalStage {
-    name = "shell"; unit = "shell"; phase = "validate"; predecessor = outerRoute;
-    inputPath = "checkpoints/shell_routed_unvalidated.dcp";
-    outputPath = "checkpoints/shell_routed.dcp";
-    extraFlags = validateFlags "routed_shell";
-  };
-  outerValidationGate = if outerValidate == null then null else mkValidationResult {
-    pname = "${pname}-shell-validation";
-    stage = outerValidate;
-    validationPath = "reports/validation.json";
-    strict = checkedStrict;
-  };
+  outerOpt =
+    if outerLink == null || combineOptPlace then
+      null
+    else
+      mkPhysicalStage {
+        name = "shell";
+        unit = "shell";
+        phase = "opt";
+        predecessor = outerLink;
+        inputPath = "checkpoints/shell_linked.dcp";
+        outputPath = "checkpoints/shell_opted.dcp";
+        extraFlags = optFlags;
+      };
+  outerPlace =
+    if outerLink == null then
+      null
+    else
+      mkPhysicalStage {
+        name = "shell";
+        unit = "shell";
+        phase = "place";
+        predecessor = if combineOptPlace then outerLink else outerOpt;
+        inputPath =
+          if combineOptPlace then "checkpoints/shell_linked.dcp" else "checkpoints/shell_opted.dcp";
+        outputPath = "checkpoints/shell_phys_opted.dcp";
+        extraFlags = placeFlags;
+      };
+  outerRoute =
+    if outerPlace == null then
+      null
+    else
+      mkPhysicalStage {
+        name = "shell";
+        unit = "shell";
+        phase = "route";
+        predecessor = outerPlace;
+        inputPath = "checkpoints/shell_phys_opted.dcp";
+        outputPath = "checkpoints/shell_routed_unvalidated.dcp";
+        extraFlags = routeFlags;
+      };
+  outerValidate =
+    if outerRoute == null then
+      null
+    else
+      mkPhysicalStage {
+        name = "shell";
+        unit = "shell";
+        phase = "validate";
+        predecessor = outerRoute;
+        inputPath = "checkpoints/shell_routed_unvalidated.dcp";
+        outputPath = "checkpoints/shell_routed.dcp";
+        extraFlags = validateFlags "routed_shell";
+      };
+  outerValidationGate =
+    if outerValidate == null then
+      null
+    else
+      mkValidationResult {
+        pname = "${pname}-shell-validation";
+        stage = outerValidate;
+        validationPath = "reports/validation.json";
+        strict = checkedStrict;
+      };
   routed = outerValidationGate;
 
-  staticSynthesizedCheckpoint =
-    "checkpoints/static_synthed_${boardProfile.platform}_gen${toString implementationPcieGeneration}.dcp";
+  staticSynthesizedCheckpoint = "checkpoints/static_synthed_${boardProfile.platform}_gen${toString implementationPcieGeneration}.dcp";
   dynamicInputs = mkInputBundle {
     name = "config_0";
     commands = ''
-      ${lib.optionalString (outerValidate != null) ''
-        test -e ${outerValidationGate}/metadata/outcome
-        cp ${outerValidate}/checkpoints/shell_routed.dcp "$out/checkpoints/"
-      ''}${lib.optionalString (checkedSubdivisionReference != null) ''
-        ${pkgs.python3}/bin/python3 ${../nix/tools/check-subdivision-reference.py} \
-          ${lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}"} \
-          ${checkedSubdivisionReference.checkpointSha256} \
-          ${lib.escapeShellArg "${checkedSubdivisionReference.staticCheckpoint}"} \
-          ${checkedSubdivisionReference.staticCheckpointSha256} \
-          ${lib.escapeShellArg "${staticPath}/static_routed_locked_${boardProfile.platform}.dcp"}
-        cp ${lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}"} "$out/checkpoints/shell_routed.dcp"
-      ''}
+      ${
+        lib.optionalString (outerValidate != null) ''
+          test -e ${outerValidationGate}/metadata/outcome
+          cp ${outerValidate}/checkpoints/shell_routed.dcp "$out/checkpoints/"
+        ''
+      }${
+        lib.optionalString (checkedSubdivisionReference != null) ''
+          ${pkgs.python3}/bin/python3 ${../nix/tools/check-subdivision-reference.py} \
+            ${lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}"} \
+            ${checkedSubdivisionReference.checkpointSha256} \
+            ${lib.escapeShellArg "${checkedSubdivisionReference.staticCheckpoint}"} \
+            ${checkedSubdivisionReference.staticCheckpointSha256} \
+            ${lib.escapeShellArg "${staticPath}/static_routed_locked_${boardProfile.platform}.dcp"}
+          cp ${lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}"} "$out/checkpoints/shell_routed.dcp"
+        ''
+      }
       cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
       cp ${synth}/checkpoints/config_0/user_synthed_c0_0.dcp "$out/checkpoints/config_0/"
       ${lib.optionalString (boardProfile.fpgaArchitecture == "versal") ''
@@ -809,41 +950,70 @@ let
   greyboxCommand = "vivado -mode batch -nojournal -log greybox-applications.log -source ${greyboxScript}";
   dynamicLink = mkStage {
     pname = "${pname}-config-0-link";
-    board = boardProfile; inherit xilinxVersion; cores = checkedImplementationCores;
-    cmakeFlags = shellImplementationBaseFlags ++ lib.optionals (boardProfile.fpgaArchitecture == "versal") [ "-DSTATIC_PATH=${dynamicInputs}/checkpoints" ];
+    board = boardProfile;
+    inherit xilinxVersion;
+    cores = checkedImplementationCores;
+    cmakeFlags =
+      shellImplementationBaseFlags
+      ++ lib.optionals (boardProfile.fpgaArchitecture == "versal") [
+        "-DSTATIC_PATH=${dynamicInputs}/checkpoints"
+      ];
     preBuildSetup = importStageFiles {
       previousStage = dynamicInputs;
-      paths = synthesizedCheckpoints ++ lib.optionals hasSubdivisionParent [ "checkpoints/shell_routed.dcp" ];
+      paths =
+        synthesizedCheckpoints ++ lib.optionals hasSubdivisionParent [ "checkpoints/shell_routed.dcp" ];
     };
     buildCommands = [ "make dynamic_link" ] ++ lib.optional greyboxApplications greyboxCommand;
-    expectedPaths = [ "checkpoints/dynamic_link_complete" "checkpoints/config_0/shell_linked_c0.dcp" ];
+    expectedPaths = [
+      "checkpoints/dynamic_link_complete"
+      "checkpoints/config_0/shell_linked_c0.dcp"
+    ];
     extraInstallPhase = ''
       mkdir -p "$out/checkpoints/config_0"
       cp "$build_dir/checkpoints/config_0/shell_linked_c0.dcp" "$out/checkpoints/config_0/"
       ${installReports "reports/config_0"}
     '';
   };
-  dynamicOpt = if combineOptPlace then null else mkPhysicalStage {
-    name = "config_0"; unit = "config_0"; phase = "opt"; predecessor = dynamicLink;
-    inputPath = "checkpoints/config_0/shell_linked_c0.dcp";
-    outputPath = "checkpoints/config_0/shell_opted_c0.dcp";
-    extraFlags = optFlags;
-  };
+  dynamicOpt =
+    if combineOptPlace then
+      null
+    else
+      mkPhysicalStage {
+        name = "config_0";
+        unit = "config_0";
+        phase = "opt";
+        predecessor = dynamicLink;
+        inputPath = "checkpoints/config_0/shell_linked_c0.dcp";
+        outputPath = "checkpoints/config_0/shell_opted_c0.dcp";
+        extraFlags = optFlags;
+      };
   dynamicPlace = mkPhysicalStage {
-    name = "config_0"; unit = "config_0"; phase = "place";
+    name = "config_0";
+    unit = "config_0";
+    phase = "place";
     predecessor = if combineOptPlace then dynamicLink else dynamicOpt;
-    inputPath = if combineOptPlace then "checkpoints/config_0/shell_linked_c0.dcp" else "checkpoints/config_0/shell_opted_c0.dcp";
+    inputPath =
+      if combineOptPlace then
+        "checkpoints/config_0/shell_linked_c0.dcp"
+      else
+        "checkpoints/config_0/shell_opted_c0.dcp";
     outputPath = "checkpoints/config_0/shell_phys_opted_c0.dcp";
     extraFlags = placeFlags;
   };
   dynamicRoute = mkPhysicalStage {
-    name = "config_0"; unit = "config_0"; phase = "route"; predecessor = dynamicPlace;
+    name = "config_0";
+    unit = "config_0";
+    phase = "route";
+    predecessor = dynamicPlace;
     inputPath = "checkpoints/config_0/shell_phys_opted_c0.dcp";
     outputPath = "checkpoints/config_0/shell_routed_unvalidated_c0.dcp";
     extraFlags = routeFlags;
   };
   dynamicValidate = mkPhysicalStage {
-    name = "config_0"; unit = "config_0"; phase = "validate"; predecessor = dynamicRoute;
+    name = "config_0";
+    unit = "config_0";
+    phase = "validate";
+    predecessor = dynamicRoute;
     inputPath = "checkpoints/config_0/shell_routed_unvalidated_c0.dcp";
     outputPath = "checkpoints/config_0/shell_routed_c0.dcp";
     extraFlags = validateFlags "config_0_routed_shell";
@@ -861,47 +1031,81 @@ let
     install -D -m0644 ${reference}/checkpoints/config_0/shell_routed_c0.dcp \
       "$build_dir/checkpoints/config_0/incremental_reference.dcp"
   '';
-  incrementalOpt = if checkedIncrementalReference == null then null else mkPhysicalStage {
-    name = "config_0_incremental"; unit = "config_0"; phase = "opt"; predecessor = dynamicLink;
-    inputPath = "checkpoints/config_0/shell_linked_c0.dcp";
-    outputPath = "checkpoints/config_0/shell_opted_c0.dcp";
-    incrementalMode = "reference";
-    extraPreBuildSetup = incrementalReferenceSetup checkedIncrementalReference;
-    extraFlags = optFlags ++ [
-      "-DIMPLEMENTATION_INCREMENTAL_REFERENCE_DCP:FILEPATH=$build_dir/checkpoints/config_0/incremental_reference.dcp"
-    ];
-  };
-  incrementalPlace = if incrementalOpt == null then null else mkPhysicalStage {
-    name = "config_0_incremental"; unit = "config_0"; phase = "place"; predecessor = incrementalOpt;
-    inputPath = "checkpoints/config_0/shell_opted_c0.dcp";
-    outputPath = "checkpoints/config_0/shell_phys_opted_c0.dcp";
-    incrementalMode = "reference";
-    extraFlags = placeFlags;
-  };
-  incrementalRoute = if incrementalPlace == null then null else mkPhysicalStage {
-    name = "config_0_incremental"; unit = "config_0"; phase = "route"; predecessor = incrementalPlace;
-    inputPath = "checkpoints/config_0/shell_phys_opted_c0.dcp";
-    outputPath = "checkpoints/config_0/shell_routed_unvalidated_c0.dcp";
-    incrementalMode = "reference";
-    extraFlags = routeFlags;
-  };
-  incrementalValidate = if incrementalRoute == null then null else mkPhysicalStage {
-    name = "config_0_incremental"; unit = "config_0"; phase = "validate"; predecessor = incrementalRoute;
-    inputPath = "checkpoints/config_0/shell_routed_unvalidated_c0.dcp";
-    outputPath = "checkpoints/config_0/shell_routed_c0.dcp";
-    incrementalMode = "reference";
-    extraFlags = validateFlags "config_0_incremental_routed_shell";
-  };
-  incrementalGate = if incrementalValidate == null then null else mkValidationResult {
-    pname = "${pname}-incremental-validation";
-    stage = incrementalValidate;
-    validationPath = "reports/config_0/validation.json";
-    strict = checkedStrict;
-  };
+  incrementalOpt =
+    if checkedIncrementalReference == null then
+      null
+    else
+      mkPhysicalStage {
+        name = "config_0_incremental";
+        unit = "config_0";
+        phase = "opt";
+        predecessor = dynamicLink;
+        inputPath = "checkpoints/config_0/shell_linked_c0.dcp";
+        outputPath = "checkpoints/config_0/shell_opted_c0.dcp";
+        incrementalMode = "reference";
+        extraPreBuildSetup = incrementalReferenceSetup checkedIncrementalReference;
+        extraFlags = optFlags ++ [
+          "-DIMPLEMENTATION_INCREMENTAL_REFERENCE_DCP:FILEPATH=$build_dir/checkpoints/config_0/incremental_reference.dcp"
+        ];
+      };
+  incrementalPlace =
+    if incrementalOpt == null then
+      null
+    else
+      mkPhysicalStage {
+        name = "config_0_incremental";
+        unit = "config_0";
+        phase = "place";
+        predecessor = incrementalOpt;
+        inputPath = "checkpoints/config_0/shell_opted_c0.dcp";
+        outputPath = "checkpoints/config_0/shell_phys_opted_c0.dcp";
+        incrementalMode = "reference";
+        extraFlags = placeFlags;
+      };
+  incrementalRoute =
+    if incrementalPlace == null then
+      null
+    else
+      mkPhysicalStage {
+        name = "config_0_incremental";
+        unit = "config_0";
+        phase = "route";
+        predecessor = incrementalPlace;
+        inputPath = "checkpoints/config_0/shell_phys_opted_c0.dcp";
+        outputPath = "checkpoints/config_0/shell_routed_unvalidated_c0.dcp";
+        incrementalMode = "reference";
+        extraFlags = routeFlags;
+      };
+  incrementalValidate =
+    if incrementalRoute == null then
+      null
+    else
+      mkPhysicalStage {
+        name = "config_0_incremental";
+        unit = "config_0";
+        phase = "validate";
+        predecessor = incrementalRoute;
+        inputPath = "checkpoints/config_0/shell_routed_unvalidated_c0.dcp";
+        outputPath = "checkpoints/config_0/shell_routed_c0.dcp";
+        incrementalMode = "reference";
+        extraFlags = validateFlags "config_0_incremental_routed_shell";
+      };
+  incrementalGate =
+    if incrementalValidate == null then
+      null
+    else
+      mkValidationResult {
+        pname = "${pname}-incremental-validation";
+        stage = incrementalValidate;
+        validationPath = "reports/config_0/validation.json";
+        strict = checkedStrict;
+      };
 
   dynamic = mkStage {
     pname = "${pname}-dynamic";
-    board = boardProfile; inherit xilinxVersion; cores = checkedImplementationCores;
+    board = boardProfile;
+    inherit xilinxVersion;
+    cores = checkedImplementationCores;
     checkTimingLog = false;
     cmakeFlags = shellImplementationBaseFlags ++ [ "-DIMPLEMENTATION_PHASE:STRING=finalize" ];
     preBuildSetup = ''
@@ -913,15 +1117,22 @@ let
       "checkpoints/config_0/shell_routed_c0.dcp"
       "checkpoints/shell_routed_locked.dcp"
       "checkpoints/dynamic_finalize_complete"
-    ] ++ lib.optionals (boardProfile.fpgaArchitecture == "ultrascale_plus") [ "checkpoints/shell_recombined.dcp" ]
-      ++ lib.optionals (boardProfile.fpgaArchitecture == "versal") [ "checkpoints/shell_routed.dcp" ];
+    ]
+    ++ lib.optionals (boardProfile.fpgaArchitecture == "ultrascale_plus") [
+      "checkpoints/shell_recombined.dcp"
+    ]
+    ++ lib.optionals (boardProfile.fpgaArchitecture == "versal") [ "checkpoints/shell_routed.dcp" ];
     extraInstallPhase = ''
       mkdir -p "$out/checkpoints/config_0"
       cp "$build_dir/checkpoints/config_0/shell_routed_c0.dcp" "$out/checkpoints/config_0/"
       cp "$build_dir/checkpoints/shell_routed_locked.dcp" "$out/checkpoints/"
       ${installReports "reports/config_0"}
-      ${lib.optionalString (boardProfile.fpgaArchitecture == "ultrascale_plus") ''cp "$build_dir/checkpoints/shell_recombined.dcp" "$out/checkpoints/"''}
-      ${lib.optionalString (boardProfile.fpgaArchitecture == "versal") ''cp "$build_dir/checkpoints/shell_routed.dcp" "$out/checkpoints/"''}
+      ${lib.optionalString (
+        boardProfile.fpgaArchitecture == "ultrascale_plus"
+      ) ''cp "$build_dir/checkpoints/shell_recombined.dcp" "$out/checkpoints/"''}
+      ${lib.optionalString (
+        boardProfile.fpgaArchitecture == "versal"
+      ) ''cp "$build_dir/checkpoints/shell_routed.dcp" "$out/checkpoints/"''}
     '';
   };
 
@@ -941,6 +1152,7 @@ let
     enShellPblock = boardProfile.twoStage.enShellPblock;
     stageNames = boardProfile.twoStage.shellStageNames;
     expectedBitstreams = shellExpectedBitstreams;
+    topology = checkedImplementationTopology;
     appPartialExtension = boardProfile.twoStage.appPartialExtension;
     metadataPath = "metadata/shell.json";
     compatibilityIdPath = "metadata/compatibility-id";
@@ -972,17 +1184,21 @@ let
       directives = implementationDirectives;
       inherit combineOptPlace;
       image = "self";
-      incremental = if checkedIncrementalReference == null then null else {
-        experimental = true;
-        reference = checkedIncrementalReference;
-        stages = {
-          opt = incrementalOpt;
-          place = incrementalPlace;
-          route = incrementalRoute;
-          validate = incrementalValidate;
-          gate = incrementalGate;
-        };
-      };
+      incremental =
+        if checkedIncrementalReference == null then
+          null
+        else
+          {
+            experimental = true;
+            reference = checkedIncrementalReference;
+            stages = {
+              opt = incrementalOpt;
+              place = incrementalPlace;
+              route = incrementalRoute;
+              validate = incrementalValidate;
+              gate = incrementalGate;
+            };
+          };
       units = {
         config_0 = {
           inputs = dynamicInputs;
@@ -994,7 +1210,8 @@ let
           gate = dynamicValidationGate;
           finalize = dynamic;
         };
-      } // lib.optionalAttrs (outerLink != null) {
+      }
+      // lib.optionalAttrs (outerLink != null) {
         shell = {
           inputs = outerInputs;
           link = outerLink;
@@ -1005,7 +1222,8 @@ let
           gate = outerValidationGate;
         };
       };
-    } // subdivisionProvenance;
+    }
+    // subdivisionProvenance;
   };
 
   final = mkStage {
@@ -1042,13 +1260,17 @@ let
           finalize = dynamic;
           timingOracle = timingOracleStage;
           timingGate = timingOracleGate;
-          incremental = if checkedIncrementalReference == null then null else {
-            opt = incrementalOpt;
-            place = incrementalPlace;
-            route = incrementalRoute;
-            validate = incrementalValidate;
-            gate = incrementalGate;
-          };
+          incremental =
+            if checkedIncrementalReference == null then
+              null
+            else
+              {
+                opt = incrementalOpt;
+                place = incrementalPlace;
+                route = incrementalRoute;
+                validate = incrementalValidate;
+                gate = incrementalGate;
+              };
         }
         // lib.optionalAttrs synthesisAnalysisPolicy.enable {
           synthesisAnalysisRaw = synthesisAnalysisRaw;
