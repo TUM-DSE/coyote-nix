@@ -450,6 +450,22 @@
           pname = "example-v80-multi-region-app";
           shellPackage = evalV80MultiRegionShell;
         };
+        evalV80MultiRegionExternalStaticShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-external-static-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          staticPath = "/site/static/v80-gen5";
+          cmakeFlags = [ "-DPCIE_GEN:STRING=5" ];
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
         evalV80MaxRegionShell = coyoteNixLib.mkCoyoteShellPackage {
           inherit pkgs;
           tools = evalTools;
@@ -1793,6 +1809,35 @@
               "config_0/vfpga_c0_1.pdi"
               "config_0/vfpga_c0_2.pdi"
             ];
+          assert evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.generatedForTopology;
+          assert evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.stage != null;
+          assert
+            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.path
+            == "checkpoints/static_synthed_v80_gen4.dcp";
+          assert
+            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.source
+            == "${toString evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.stage}/checkpoints/static_synthed_v80_gen4.dcp";
+          assert builtins.elem
+            "-DSTATIC_PATH=${toString evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.stage}/checkpoints"
+            evalV80MultiRegionShell.coyoteTwoStage.shellCmakeFlags;
+          assert builtins.elem "-DBUILD_STATIC:STRING=1"
+            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
+          assert builtins.elem "-DBUILD_SHELL:STRING=0"
+            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
+          assert builtins.elem "-DBUILD_APP:STRING=0"
+            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
+          assert builtins.elem "-DEN_PR:STRING=0"
+            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
+          assert builtins.elem "-DN_REGIONS:STRING=3"
+            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
+          assert
+            evalV80MultiRegionExternalStaticShell.coyoteTwoStage.physical.staticCheckpoint.generatedForTopology
+            == false;
+          assert evalV80MultiRegionExternalStaticShell.coyoteTwoStage.physical.staticCheckpoint.stage == null;
+          assert
+            evalV80MultiRegionExternalStaticShell.coyoteTwoStage.physical.staticCheckpoint.source
+            == "/site/static/v80-gen5/static_synthed_v80_gen5.dcp";
+          assert !evalV80Shell.coyoteTwoStage.physical.staticCheckpoint.generatedForTopology;
           assert evalV80MaxRegionShell.coyoteTwoStage.topology.regions == 15;
           assert builtins.length evalV80MaxRegionShell.coyoteTwoStage.expectedBitstreams == 16;
           assert builtins.elem "config_0/vfpga_c0_14.pdi"

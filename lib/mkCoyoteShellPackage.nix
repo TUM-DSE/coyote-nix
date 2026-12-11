@@ -10,7 +10,7 @@
   version ? "0.1.0",
   board,
   xilinxVersion,
-  staticPath ? "${coyoteRoot}/hw/checkpoints",
+  staticPath ? null,
   cmakeFlags ? [ ],
   provenance ? { },
   synthesisAnalysis ? { },
@@ -176,7 +176,7 @@ let
     "-DSYNTHESIS_ANALYSIS_MAX_FANOUT_NETS:STRING=${toString synthesisAnalysisPolicy.maxFanoutNets}"
   ];
   shellCmakeFlags = shellBaseCmakeFlags ++ [
-    "-DSTATIC_PATH=${toString staticPath}"
+    "-DSTATIC_PATH=${selectedStaticPath}"
     "-DTIMING_ORACLE_REJECT_RQA_BELOW:STRING=${toString timingOraclePolicy.rejectRqaBelow}"
     "-DTIMING_ORACLE_PASS_RQA_AT_LEAST:STRING=${toString timingOraclePolicy.passRqaAtLeast}"
     "-DTIMING_ORACLE_MAX_PATHS:STRING=${toString timingOraclePolicy.maxPaths}"
@@ -267,6 +267,12 @@ let
       throw "coyote-nix: N_REGIONS CMake flag must match implementation.topology.regions"
     else
       toString checkedImplementationTopology.regions;
+  configFlag = effectiveFlagValue "N_CONFIG" cmakeFlags;
+  checkedConfigFlag =
+    if configFlag != null && configFlag != "1" then
+      throw "coyote-nix: N_CONFIG CMake flag must match the one-configuration topology"
+    else
+      "1";
   # Vivado 2025.1's router segfaults while building its netlist for V80
   # designs with a reconfigurable partition when it uses several threads
   # (route_design, Phase 1, rt::HARTNetlistBldrBase::buildNetlist). One
@@ -301,6 +307,84 @@ let
       effectivePcieGeneration
     else
       throw "coyote-nix: PCIE_GEN must be 4 or 5";
+  defaultStaticPath = "${coyoteRoot}/hw/checkpoints";
+  effectiveStaticPath = if staticPath == null then defaultStaticPath else toString staticPath;
+  generateRegionStatic =
+    boardProfile.board == "v80" && checkedImplementationTopology.regions > 1 && staticPath == null;
+  staticFlowFlagNames = [
+    "BUILD_APP"
+    "BUILD_STATIC"
+    "BUILD_SHELL"
+    "EN_PR"
+    "EN_SHELL_PBLOCK"
+    "FDEV_NAME"
+    "IMMUTABLE_IMPLEMENTATION_STAGES"
+    "N_CONFIG"
+    "N_REGIONS"
+    "PCIE_GEN"
+    "STATIC_PATH"
+  ];
+  isNamedCmakeFlag = name: flag: lib.hasPrefix "-D${name}=" flag || lib.hasPrefix "-D${name}:" flag;
+  staticSynthesisCmakeFlags =
+    builtins.filter (
+      flag: !(builtins.any (name: isNamedCmakeFlag name flag) staticFlowFlagNames)
+    ) cmakeFlags
+    ++ [
+      "-DFDEV_NAME:STRING=${boardProfile.platform}"
+      "-DN_CONFIG:STRING=${checkedConfigFlag}"
+      "-DN_REGIONS:STRING=${checkedRegionFlag}"
+      "-DPCIE_GEN:STRING=${implementationPcieGeneration}"
+      "-DBUILD_APP:STRING=0"
+      "-DBUILD_STATIC:STRING=1"
+      "-DBUILD_SHELL:STRING=0"
+      "-DEN_PR:STRING=0"
+      "-DEN_SHELL_PBLOCK:STRING=0"
+      "-DSTATIC_PATH=${defaultStaticPath}"
+    ];
+  regionStaticSynthesis =
+    if !generateRegionStatic then
+      null
+    else
+      mkStage {
+        pname = "${pname}-region-static-synth";
+        board = boardProfile;
+        inherit xilinxVersion;
+        cmakeFlags = staticSynthesisCmakeFlags;
+        buildCommands = [
+          "make project"
+          "make synth"
+        ];
+        expectedPaths = [
+          "checkpoints/static/static_synthed.dcp"
+          "checkpoints/shell/shell_synthed.dcp"
+        ]
+        ++ map (region: "checkpoints/config_0/user_synthed_c0_${toString region}.dcp") regionIds;
+        extraInstallPhase = ''
+          ${installCheckpointReports {
+            checkpointDirs = [
+              "static"
+              "shell"
+              "config_0"
+            ];
+            reportDirs = [
+              "static"
+              "shell"
+              "config_0"
+            ];
+          }}
+          install -D -m0644 \
+            "$out/checkpoints/static/static_synthed.dcp" \
+            "$out/checkpoints/static_synthed_v80_gen${implementationPcieGeneration}.dcp"
+        '';
+        description = "Coyote V80 ${toString checkedImplementationTopology.regions}-region static synthesis checkpoint";
+      };
+  selectedStaticPath =
+    if generateRegionStatic then "${regionStaticSynthesis}/checkpoints" else effectiveStaticPath;
+  selectedStaticCheckpoint =
+    if boardProfile.fpgaArchitecture == "versal" then
+      "${selectedStaticPath}/static_synthed_${boardProfile.platform}_gen${implementationPcieGeneration}.dcp"
+    else
+      "${selectedStaticPath}/static_routed_locked_${boardProfile.platform}.dcp";
   shellMetadataBase = pkgs.writeText "${pname}-shell-metadata-base.json" (
     builtins.toJSON {
       schemaVersion = 1;
@@ -340,7 +424,9 @@ let
       provenance = {
         coyoteSource = toString coyoteRoot;
         hardwareSource = toString hwSource;
-        staticPath = toString staticPath;
+        staticPath = selectedStaticPath;
+        staticCheckpoint = selectedStaticCheckpoint;
+        staticCheckpointGeneratedForTopology = generateRegionStatic;
         caller = provenance;
       }
       // subdivisionProvenance;
@@ -597,7 +683,9 @@ let
       provenance = {
         coyoteSource = toString coyoteRoot;
         hardwareSource = toString hwSource;
-        staticPath = toString staticPath;
+        staticPath = selectedStaticPath;
+        staticCheckpoint = selectedStaticCheckpoint;
+        staticCheckpointGeneratedForTopology = generateRegionStatic;
         caller = provenance;
       };
     }
@@ -696,7 +784,7 @@ let
       mkInputBundle {
         name = "shell";
         commands = ''
-          cp ${staticPath}/static_routed_locked_${boardProfile.platform}.dcp \
+          cp ${effectiveStaticPath}/static_routed_locked_${boardProfile.platform}.dcp \
             "$out/checkpoints/static_routed_locked_${boardProfile.platform}.dcp"
           cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
           ${lib.concatMapStringsSep "\n" (region: ''
@@ -919,7 +1007,7 @@ let
             ${checkedSubdivisionReference.checkpointSha256} \
             ${lib.escapeShellArg "${checkedSubdivisionReference.staticCheckpoint}"} \
             ${checkedSubdivisionReference.staticCheckpointSha256} \
-            ${lib.escapeShellArg "${staticPath}/static_routed_locked_${boardProfile.platform}.dcp"}
+            ${lib.escapeShellArg "${effectiveStaticPath}/static_routed_locked_${boardProfile.platform}.dcp"}
           cp ${lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}"} "$out/checkpoints/shell_routed.dcp"
         ''
       }
@@ -929,7 +1017,7 @@ let
           "$out/checkpoints/config_0/"
       '') regionIds}
       ${lib.optionalString (boardProfile.fpgaArchitecture == "versal") ''
-        cp ${staticPath}/static_synthed_${boardProfile.platform}_gen${toString implementationPcieGeneration}.dcp \
+        cp ${selectedStaticCheckpoint} \
           "$out/${staticSynthesizedCheckpoint}"
       ''}
     '';
@@ -1163,7 +1251,9 @@ let
     metadataPath = "metadata/shell.json";
     compatibilityIdPath = "metadata/compatibility-id";
     validationPath = "metadata/validation.json";
-    staticPath = toString staticPath;
+    staticPath = selectedStaticPath;
+    staticCheckpoint = selectedStaticCheckpoint;
+    staticCheckpointGeneratedForTopology = generateRegionStatic;
     strict = checkedStrict;
     inherit shellCmakeFlags shellSynthesisCmakeFlags;
     synthesisAnalysis = {
@@ -1189,6 +1279,13 @@ let
       resources.cores = checkedImplementationCores;
       directives = implementationDirectives;
       inherit combineOptPlace;
+      staticCheckpoint = {
+        generatedForTopology = generateRegionStatic;
+        source = selectedStaticCheckpoint;
+        path = staticSynthesizedCheckpoint;
+        cmakeFlags = if generateRegionStatic then staticSynthesisCmakeFlags else [ ];
+        stage = regionStaticSynthesis;
+      };
       image = "self";
       incremental =
         if checkedIncrementalReference == null then
