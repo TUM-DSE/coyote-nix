@@ -1559,6 +1559,8 @@
             touch "$out"
           '';
 
+        checks.region-layout = import ./tests/region-layout.nix { inherit pkgs; };
+
         checks.two-stage-packages-eval =
           assert !evalV80App.coyoteTwoStage.elaboration.enabled;
           assert evalV80ElaboratedApp.coyoteTwoStage.elaboration.enabled;
