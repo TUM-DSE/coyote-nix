@@ -1768,49 +1768,32 @@
               touch "$out"
             '';
 
-        checks.region-staged-inputs =
-          let
-            shellCheckpoints = evalV80MultiRegionShell.coyoteTwoStage.physical.synthesizedCheckpoints;
-            appCheckpoints = evalV80MultiRegionApp.coyoteTwoStage.physical.stages.synthesizedCheckpoints;
-            stageHelpers = import ./lib/coyoteHwStageHelpers.nix {
-              inherit pkgs;
-              tools = evalTools;
-              coyoteRoot = ./.;
-              hwSource = ./.;
-              xilinxShareRoot = "/nonexistent/xilinx";
-              requiresVitisHls = false;
-            };
-            prepare =
-              { label, paths }:
-              ''
-                mkdir -p "$TMPDIR/${label}-source" "$TMPDIR/${label}-import"
-                ${pkgs.lib.concatMapStringsSep "\n" (path: ''
-                  mkdir -p "$TMPDIR/${label}-source/$(dirname ${pkgs.lib.escapeShellArg path})"
-                  printf '%s\n' ${pkgs.lib.escapeShellArg "fixture:${path}"} \
-                    > "$TMPDIR/${label}-source/${path}"
-                '') paths}
-                ${stageHelpers.importStageFiles {
-                  previousStage = "$TMPDIR/${label}-source";
-                  destination = "$TMPDIR/${label}-import";
-                  inherit paths;
-                }}
-                ${pkgs.lib.concatMapStringsSep "\n" (path: ''
-                  test -f "$TMPDIR/${label}-import/${path}"
-                  test "$(<"$TMPDIR/${label}-import/${path}")" = ${pkgs.lib.escapeShellArg "fixture:${path}"}
-                '') paths}
-              '';
-          in
-          pkgs.runCommand "multi-region-staged-inputs" { } ''
-            ${prepare {
-              label = "shell";
-              paths = shellCheckpoints;
-            }}
-            ${prepare {
-              label = "app";
-              paths = appCheckpoints;
-            }}
-            touch "$out"
-          '';
+        checks.region-checkpoint-copy = pkgs.runCommand "region-checkpoint-copy" { } ''
+          helper=${./nix/tools/copy-config-region-checkpoints.sh}
+          source="$TMPDIR/source"
+          destination="$TMPDIR/destination"
+          mkdir -p "$source"
+          for region in 0 1 2; do
+            printf 'distinct-region-%s\n' "$region" > "$source/user_synthed_c0_$region.dcp"
+          done
+          bash "$helper" "$source" "$destination" 3
+          for region in 0 1 2; do
+            test "$(<"$destination/user_synthed_c0_$region.dcp")" = "distinct-region-$region"
+          done
+
+          mkdir -p "$TMPDIR/default-source"
+          printf 'default-region\n' > "$TMPDIR/default-source/user_synthed_c0_0.dcp"
+          bash "$helper" "$TMPDIR/default-source" "$TMPDIR/default-destination" 1
+          test "$(<"$TMPDIR/default-destination/user_synthed_c0_0.dcp")" = default-region
+          test "$(find "$TMPDIR/default-destination" -type f | wc -l)" -eq 1
+
+          rm "$source/user_synthed_c0_1.dcp"
+          if bash "$helper" "$source" "$TMPDIR/missing-destination" 3; then
+            echo 'missing region-1 checkpoint unexpectedly copied' >&2
+            exit 1
+          fi
+          touch "$out"
+        '';
 
         checks.two-stage-packages-eval =
           assert !evalV80App.coyoteTwoStage.elaboration.enabled;
@@ -1871,35 +1854,14 @@
               "config_0/vfpga_c0_1.pdi"
               "config_0/vfpga_c0_2.pdi"
             ];
-          assert evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.generatedForTopology;
-          assert evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.stage != null;
+          assert evalV80MultiRegionExternalStaticShell.coyoteTwoStage.staticPath == "/site/static/v80-gen5";
           assert
-            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.path
-            == "checkpoints/static_synthed_v80_gen4.dcp";
-          assert
-            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.source
-            == "${toString evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.stage}/checkpoints/static_synthed_v80_gen4.dcp";
-          assert builtins.elem
-            "-DSTATIC_PATH=${toString evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.stage}/checkpoints"
-            evalV80MultiRegionShell.coyoteTwoStage.shellCmakeFlags;
-          assert builtins.elem "-DBUILD_STATIC:STRING=1"
-            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
-          assert builtins.elem "-DBUILD_SHELL:STRING=0"
-            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
-          assert builtins.elem "-DBUILD_APP:STRING=0"
-            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
-          assert builtins.elem "-DEN_PR:STRING=0"
-            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
-          assert builtins.elem "-DN_REGIONS:STRING=3"
-            evalV80MultiRegionShell.coyoteTwoStage.physical.staticCheckpoint.cmakeFlags;
-          assert
-            evalV80MultiRegionExternalStaticShell.coyoteTwoStage.physical.staticCheckpoint.generatedForTopology
-            == false;
-          assert evalV80MultiRegionExternalStaticShell.coyoteTwoStage.physical.staticCheckpoint.stage == null;
-          assert
-            evalV80MultiRegionExternalStaticShell.coyoteTwoStage.physical.staticCheckpoint.source
+            evalV80MultiRegionExternalStaticShell.coyoteTwoStage.staticCheckpoint
             == "/site/static/v80-gen5/static_synthed_v80_gen5.dcp";
-          assert !evalV80Shell.coyoteTwoStage.physical.staticCheckpoint.generatedForTopology;
+          assert evalV80ShellRetuned.coyoteTwoStage.staticPath == "/nonexistent/external-static-marker";
+          assert
+            evalV80ShellRetuned.coyoteTwoStage.staticCheckpoint
+            == "/nonexistent/external-static-marker/static_synthed_v80_gen4.dcp";
           assert evalV80MaxRegionShell.coyoteTwoStage.topology.regions == 15;
           assert builtins.length evalV80MaxRegionShell.coyoteTwoStage.expectedBitstreams == 16;
           assert builtins.elem "config_0/vfpga_c0_14.pdi"

@@ -564,9 +564,9 @@ let
       ''
         mkdir -p "$out/checkpoints/config_0"
         bash ${../nix/tools/prepare-app-shell-inputs.sh} assemble ${shellPackage} "$out"
-        ${lib.concatMapStringsSep "\n" (checkpoint: ''
-          cp ${synth}/${checkpoint} "$out/${checkpoint}"
-        '') appSynthesizedCheckpoints}
+        bash ${../nix/tools/copy-config-region-checkpoints.sh} \
+          ${synth}/checkpoints/config_0 "$out/checkpoints/config_0" \
+          ${toString checkedParentTopology.regions}
       '';
 
   sourceDeltaReferenceContractId = builtins.hashString "sha256" (

@@ -787,10 +787,9 @@ let
           cp ${effectiveStaticPath}/static_routed_locked_${boardProfile.platform}.dcp \
             "$out/checkpoints/static_routed_locked_${boardProfile.platform}.dcp"
           cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
-          ${lib.concatMapStringsSep "\n" (region: ''
-            cp ${synth}/checkpoints/config_0/user_synthed_c0_${toString region}.dcp \
-              "$out/checkpoints/config_0/"
-          '') regionIds}
+          bash ${../nix/tools/copy-config-region-checkpoints.sh} \
+            ${synth}/checkpoints/config_0 "$out/checkpoints/config_0" \
+            ${toString checkedImplementationTopology.regions}
         '';
       }
     else
@@ -1012,10 +1011,9 @@ let
         ''
       }
       cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
-      ${lib.concatMapStringsSep "\n" (region: ''
-        cp ${synth}/checkpoints/config_0/user_synthed_c0_${toString region}.dcp \
-          "$out/checkpoints/config_0/"
-      '') regionIds}
+      bash ${../nix/tools/copy-config-region-checkpoints.sh} \
+        ${synth}/checkpoints/config_0 "$out/checkpoints/config_0" \
+        ${toString checkedImplementationTopology.regions}
       ${lib.optionalString (boardProfile.fpgaArchitecture == "versal") ''
         cp ${selectedStaticCheckpoint} \
           "$out/${staticSynthesizedCheckpoint}"
@@ -1283,8 +1281,6 @@ let
         generatedForTopology = generateRegionStatic;
         source = selectedStaticCheckpoint;
         path = staticSynthesizedCheckpoint;
-        cmakeFlags = if generateRegionStatic then staticSynthesisCmakeFlags else [ ];
-        stage = regionStaticSynthesis;
       };
       image = "self";
       incremental =
