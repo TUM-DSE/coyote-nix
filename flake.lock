@@ -19,21 +19,18 @@
     "coyote": {
       "flake": false,
       "locked": {
-        "lastModified": 1797075734,
-        "narHash": "sha256-G6GsckXmlxTM1JKLs5bW3mamtn9ktPhLeIfxftiw95o=",
-        "ref": "feat/mixed-slot-v80",
-        "rev": "e14533de2c1b24e3b29733d8266baa9eb5460ea0",
-        "revCount": 1035,
-        "submodules": true,
-        "type": "git",
-        "url": "https://github.com/TUM-DSE/coyote"
+        "lastModified": 1797077314,
+        "narHash": "sha256-XpCECoQeeX6VjX18GDmVPF1dvAzjir6jkKB0zPTPfZM=",
+        "owner": "TUM-DSE",
+        "repo": "coyote",
+        "rev": "55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2",
+        "type": "github"
       },
       "original": {
-        "ref": "feat/mixed-slot-v80",
-        "rev": "e14533de2c1b24e3b29733d8266baa9eb5460ea0",
-        "submodules": true,
-        "type": "git",
-        "url": "https://github.com/TUM-DSE/coyote"
+        "owner": "TUM-DSE",
+        "repo": "coyote",
+        "rev": "55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2",
+        "type": "github"
       }
     },
     "coyoteDeltaBase": {
@@ -73,17 +70,17 @@
     "coyoteDriver": {
       "flake": false,
       "locked": {
-        "lastModified": 1797075734,
+        "lastModified": 1797077314,
         "narHash": "sha256-XpCECoQeeX6VjX18GDmVPF1dvAzjir6jkKB0zPTPfZM=",
         "owner": "TUM-DSE",
         "repo": "coyote",
-        "rev": "e14533de2c1b24e3b29733d8266baa9eb5460ea0",
+        "rev": "55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2",
         "type": "github"
       },
       "original": {
         "owner": "TUM-DSE",
         "repo": "coyote",
-        "rev": "e14533de2c1b24e3b29733d8266baa9eb5460ea0",
+        "rev": "55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2",
         "type": "github"
       }
     },

@@ -14,16 +14,16 @@
       inputs.flake-utils.follows = "flake-utils";
       inputs.fpgahog.follows = "fpgahog";
     };
-    # With submodules: Coyote's network stack (hw/services/network) is one.
+    # Network-service consumers supply the private network submodule separately.
     coyote = {
-      url = "git+https://github.com/TUM-DSE/coyote?ref=feat/mixed-slot-v80&rev=e14533de2c1b24e3b29733d8266baa9eb5460ea0&submodules=1";
+      url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
       flake = false;
     };
     # The site whose Xilinx installation and boards the examples are built
     # for. Override it with `inputs.coyote-nix.inputs.site.follows`.
     site.url = "github:TUM-DSE/doctor-cluster-xilinx";
     coyoteDriver = {
-      url = "github:TUM-DSE/coyote/e14533de2c1b24e3b29733d8266baa9eb5460ea0";
+      url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
       flake = false;
     };
     coyoteDeltaBase = {
