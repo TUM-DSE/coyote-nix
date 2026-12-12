@@ -30,8 +30,8 @@ Pass `layout.cmakeFlags` to both shell and application package constructors,
 `layout.topology` as `implementation.topology`, and retain `layout.description`
 in caller provenance. Your CMake project must honor the supplied `N_REGIONS`
 and `FPLAN_PATH` and register one application per region. The generated flags
-also enable `VALIDATE_REGION_LAYOUT` for the native linked-device safety gate;
-that gate is additional to the evaluation checks and final physical signoff.
+also enable `VALIDATE_REGION_LAYOUT` for native linked-device reports and
+warnings; strict layout failure is opt-in.
 Its default can
 remain the existing one-region layout when these flags are absent. An
 application configuration supplies all regions against the shell's exact
@@ -49,6 +49,7 @@ rectangles, unknown fields, inter-region overlap in the same site coordinate
 space, overlapping divider reservations and overlapping NoC high-ID intervals.
 Device legality, alternate-site aliases, snapping, actual routing footprints,
 clock isolation, capacity and timing require native linked-design validation.
-No coordinate declaration is a capacity or timing guarantee. Every concrete
-layout needs complete native route, DFX, DRC, setup/hold and image qualification;
-these requirements are not relaxed by the layout API.
+No coordinate declaration is a capacity or timing guarantee. Native layout,
+DFX, setup/hold and PR compatibility checks produce reports and warnings by
+default; strict failure is opt-in. Vivado's own hard errors, including unrouted
+nets, bitstream DRC errors and image-write failures, remain fatal.
