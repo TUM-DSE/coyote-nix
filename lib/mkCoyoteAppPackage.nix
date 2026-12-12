@@ -150,15 +150,15 @@ let
     ++ [
       "-DIMMUTABLE_IMPLEMENTATION_STAGES:BOOL=ON"
     ];
-  implementationEnforceTiming = implementation.enforceTiming or null;
+  implementationEnforceTiming = implementation.enforceTiming or false;
   checkedImplementationEnforceTiming =
-    if implementationEnforceTiming == null || builtins.isBool implementationEnforceTiming then
+    if builtins.isBool implementationEnforceTiming then
       implementationEnforceTiming
     else
       throw "coyote-nix: implementation.enforceTiming must be a Boolean when specified";
-  # Whether failed timing counts as a validation failure. It does unless
-  # implementation.enforceTiming is false.
-  validationTimingFlag = if checkedImplementationEnforceTiming == false then "0" else "1";
+  # Timing failures are reported but do not reject validation by default.
+  # Explicit true opts into timing enforcement; routing and DRC remain enforced.
+  validationTimingFlag = if checkedImplementationEnforceTiming then "1" else "0";
   # A strict build fails when validation fails; otherwise the bitstreams are
   # built anyway and carry the validation result.
   checkedStrict =
@@ -900,6 +900,7 @@ let
       inherit stage;
       validationPath = "reports/config_0/validation.json";
       strict = checkedStrict;
+      timingEnforced = checkedImplementationEnforceTiming;
     };
 
   incrementalGate =
@@ -1023,6 +1024,10 @@ let
     };
     validationPath = "metadata/validation.json";
     strict = checkedStrict;
+    implementation = {
+      enforceTiming = checkedImplementationEnforceTiming;
+      timingPolicy = if checkedImplementationEnforceTiming then "enforce" else "warn";
+    };
     physical = {
       strict = checkedStrict;
       initialConfigurationReference = {

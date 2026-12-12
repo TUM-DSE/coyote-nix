@@ -409,8 +409,10 @@ rec {
       stage,
       validationPath,
       strict ? false,
+      timingEnforced ? true,
     }:
     assert builtins.isBool strict;
+    assert builtins.isBool timingEnforced;
     pkgs.runCommand pname { nativeBuildInputs = [ pkgs.jq ]; } ''
       validation=${stage}/${validationPath}
       outcome="$(jq -r '.outcome' "$validation")"
@@ -434,8 +436,11 @@ rec {
           ln -s ${stage}/"$directory" "$out/$directory"
         fi
       done
-      jq --argjson strict ${lib.boolToString strict} '. + { strict: $strict }' "$validation" \
-        > "$out/metadata/validation.json"
+      jq \
+        --argjson strict ${lib.boolToString strict} \
+        --argjson timingEnforced ${lib.boolToString timingEnforced} \
+        '. + { strict: $strict, timingEnforced: $timingEnforced, timingPolicy: (if $timingEnforced then "enforce" else "warn" end) }' \
+        "$validation" > "$out/metadata/validation.json"
       printf '%s\n' "$outcome" > "$out/metadata/outcome"
     '';
 

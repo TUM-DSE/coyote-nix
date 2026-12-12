@@ -42,7 +42,7 @@ shell = coyote-nix.lib.mkCoyoteShell {
   static = "prebuilt";         # Coyote's static layer; "source" builds it (U280)
   floorplan = null;            # vFPGA floorplan; null uses the default
   optimize = false;            # BUILD_OPT
-  strict = false;              # fail on failed routing, DRC or timing
+  strict = false;              # fail on validation failures
   cmakeFlags = [ ];            # other Coyote settings, such as clocks
 };
 
@@ -65,10 +65,11 @@ app = coyote-nix.lib.mkCoyoteApp {
   services create.
 - **Validation:** unknown services, networking on the V80 and service
   settings passed through `cmakeFlags` fail during evaluation.
-- **Failed timing:** a shell or application whose routing, DRC or timing
-  fails is still built, with the reasons in `metadata/validation.json` and a
-  warning in the build log. `strict = true` (also on `mkCoyoteApp` and
-  `mkCoyoteExamples`) fails the build instead.
+- **Implementation validation:** routing and bitstream DRC failures remain
+  validation failures. The generic `mkCoyoteShellPackage` and
+  `mkCoyoteAppPackage` report timing failures in `metadata/validation.json`
+  and warn by default; `implementation.enforceTiming = true` opts into timing
+  rejection. `strict = true` makes any validation failure fatal.
 - **One vFPGA:** shells have one vFPGA with one configuration, because
   coyote-nix's staged implementation builds no more. Requesting `vfpgas` or
   `configurations` above 1 fails during evaluation.

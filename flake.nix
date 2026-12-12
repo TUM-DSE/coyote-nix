@@ -400,6 +400,7 @@
             enforce = true;
           };
           timingOracle.enforce = true;
+          implementation.enforceTiming = true;
         };
         evalV80Shell = coyoteNixLib.mkCoyoteShellPackage {
           inherit pkgs;
@@ -1928,6 +1929,8 @@
           assert evalU280Shell.coyoteTwoStage.timingOracle.policy.rejectRqaBelow == 3;
           assert evalU280Shell.coyoteTwoStage.enShellPblock;
           assert !evalU280Shell.coyoteTwoStage.physical.strict;
+          assert evalU280Shell.coyoteTwoStage.implementation.enforceTiming;
+          assert evalU280Shell.coyoteTwoStage.implementation.timingPolicy == "enforce";
           assert evalU280Shell.coyoteTwoStage.physical.combineOptPlace;
           assert evalU280Shell.coyoteTwoStage.physical.units ? shell;
           assert evalU280Shell.coyoteTwoStage.physical.units.shell ? link;
@@ -1995,6 +1998,8 @@
           assert !invalidV80AppRegionFlagEval.success;
           assert !invalidV80AppTopologyEval.success;
           assert evalV80Shell.coyoteTwoStage.kind == "shell";
+          assert !evalV80Shell.coyoteTwoStage.implementation.enforceTiming;
+          assert evalV80Shell.coyoteTwoStage.implementation.timingPolicy == "warn";
           assert !evalV80Shell.coyoteTwoStage.physical.combineOptPlace;
           assert
             evalV80Shell.coyoteTwoStage.stageNames == [
@@ -2066,6 +2071,8 @@
           assert evalU280App.coyoteTwoStage.physical.combineOptPlace;
           assert evalU280App.coyoteTwoStage.physical.stages.opt == null;
           assert evalU280App.coyoteTwoStage.shellPath == toString evalU280Shell;
+          assert !evalU280App.coyoteTwoStage.implementation.enforceTiming;
+          assert evalU280App.coyoteTwoStage.implementation.timingPolicy == "warn";
           assert builtins.elem "-DBUILD_APP:STRING=1" evalU280App.coyoteTwoStage.appCmakeFlags;
           assert builtins.elem "-DSHELL_PATH=${evalU280Shell}" evalU280App.coyoteTwoStage.appCmakeFlags;
           assert evalV80App.coyoteTwoStage.kind == "app";

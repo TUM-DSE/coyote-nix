@@ -210,15 +210,15 @@ let
       "YES"
     ];
   optimizedCompatibility = flagIsTrue (effectiveFlagValue "BUILD_OPT" cmakeFlags);
-  implementationEnforceTiming = implementation.enforceTiming or null;
+  implementationEnforceTiming = implementation.enforceTiming or false;
   checkedImplementationEnforceTiming =
-    if implementationEnforceTiming == null || builtins.isBool implementationEnforceTiming then
+    if builtins.isBool implementationEnforceTiming then
       implementationEnforceTiming
     else
       throw "coyote-nix: implementation.enforceTiming must be a Boolean when specified";
-  # Whether failed timing counts as a validation failure. It does unless
-  # implementation.enforceTiming is false.
-  validationTimingFlag = if checkedImplementationEnforceTiming == false then "0" else "1";
+  # Timing failures are reported but do not reject validation by default.
+  # Explicit true opts into timing enforcement; routing and DRC remain enforced.
+  validationTimingFlag = if checkedImplementationEnforceTiming then "1" else "0";
   # A strict build fails when validation fails; otherwise the bitstreams are
   # built anyway and carry the validation result.
   checkedStrict =
@@ -1006,6 +1006,7 @@ let
         stage = outerValidate;
         validationPath = "reports/validation.json";
         strict = checkedStrict;
+        timingEnforced = checkedImplementationEnforceTiming;
       };
   routed = outerValidationGate;
 
@@ -1134,6 +1135,7 @@ let
     stage = dynamicValidate;
     validationPath = "reports/config_0/validation.json";
     strict = checkedStrict;
+    timingEnforced = checkedImplementationEnforceTiming;
   };
 
   # Experimental (U280): implement config 0 again, reusing placement and
@@ -1210,6 +1212,7 @@ let
         stage = incrementalValidate;
         validationPath = "reports/config_0/validation.json";
         strict = checkedStrict;
+        timingEnforced = checkedImplementationEnforceTiming;
       };
 
   dynamic = mkStage {
@@ -1268,6 +1271,10 @@ let
     metadataPath = "metadata/shell.json";
     compatibilityIdPath = "metadata/compatibility-id";
     validationPath = "metadata/validation.json";
+    implementation = {
+      enforceTiming = checkedImplementationEnforceTiming;
+      timingPolicy = if checkedImplementationEnforceTiming then "enforce" else "warn";
+    };
     staticPath = selectedStaticPath;
     staticCheckpoint = selectedStaticCheckpoint;
     staticCheckpointGeneratedForTopology = generateRegionStatic;

@@ -109,14 +109,14 @@ implementation = {
     postRoutePhysOpt = "AggressiveExplore";
     finalRoute = "";
   };
-  enforceTiming = true; # whether failed timing counts as a validation failure
+  enforceTiming = false; # default: warn; true rejects failed timing
   topology = { configurations = 1; regions = 1; };
 };
 ```
 
 Omitted directives reproduce the effective legacy `BUILD_OPT` board defaults. Repeated legacy CMake policy flags are interpreted with CMake's last-assignment-wins behavior. Each stage is an ordinary derivation of the previous stage's output, so changing a directive rebuilds only the stages from that phase on.
 
-An explicit `-DEN_TIMING_CHECK` stage flag is authoritative over a consumer's in-project default. The stage runner validates the configured cache value and propagates the normalized Boolean into Coyote's generated Tcl before any build command executes; when the flag is absent, the project's generated policy remains untouched. `OFF` keeps negative timing visible in the ordinary reports while allowing a fully routed, bitstream-DRC-clean checkpoint to be retained. It does not change clock constraints, suppress reports, or waive routing or DRC failures. Staged validation counts failed timing unless `implementation.enforceTiming = false`.
+An explicit `-DEN_TIMING_CHECK` stage flag is authoritative over a consumer's in-project default. The stage runner validates the configured cache value and propagates the normalized Boolean into Coyote's generated Tcl before any build command executes; when the flag is absent, the project's generated policy remains untouched. `OFF` keeps negative timing visible in the ordinary reports while allowing a fully routed, bitstream-DRC-clean checkpoint to be retained. It does not change clock constraints, suppress reports, or waive routing or DRC failures. Staged validation reports timing failures but does not reject them by default; `implementation.enforceTiming = true` opts into timing enforcement. Validation metadata records `timingEnforced` and `timingPolicy` (`warn` or `enforce`).
 
 The physical contract is available under `coyoteTwoStage.physical` and the rootable derivations under `coyoteTwoStage.stages`:
 
@@ -129,7 +129,7 @@ inputs -> link -> opt -> place -> route -> validate -> validationGate -> [DFX fi
 
 ### Validation
 
-`validate` checks complete routing, bitstream DRC and, by default, timing, and writes the result to `validation.json` (`outcome` is `accepted` or `rejected`, with `reasons`). `validationGate` reports it:
+`validate` checks complete routing and bitstream DRC, and checks timing when `implementation.enforceTiming = true`. It writes `validation.json` (`outcome` is `accepted` or `rejected`, with `reasons`). Timing is still reported when enforcement is off; routing and DRC failures remain fatal under strict validation. `validationGate` reports it:
 
 - By default (`strict = false`) a rejection prints a warning and the build continues. Shell and application images are built anyway and carry the result in `metadata/validation.json`, where the final build log repeats it.
 - With `strict = true` on the shell or application constructor, a rejection fails `validationGate` and everything after it.
