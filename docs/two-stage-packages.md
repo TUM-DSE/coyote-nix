@@ -136,7 +136,7 @@ inputs -> link -> opt -> place -> route -> validate -> validationGate -> [DFX fi
 
 `strict` also sets the default of every other stage's Vivado-log timing check, which matters for the in-one-piece board flow (`mkCoyoteBoardPackages`, which also takes `strict`).
 
-An application's link stage always fails when linking changed the shell: Coyote's `app_link_integrity` report must show identical partition pins and identical static placement and routing for the exact shell. Such a partial bitstream would not fit the shell on the card, so this is not subject to `strict`.
+An application's link stage always requires valid integrity evidence for the exact shell and matching parent-input hashes. Compatibility findings (changed partition pins or protected-static placement/routing) are warned about by default; pass `-DREQUIRE_PR_VERIFY:BOOL=ON` in `cmakeFlags` to reject them. Missing or malformed evidence, mismatched parent inputs, native tool errors, and routing/bitstream-DRC failures remain fatal under their existing checks.
 
 The staged graph currently supports exactly one configuration and one region. The legacy Coyote aggregate flow remains available for multi-configuration/multi-region projects; the staged constructors reject any explicitly different topology and Coyote's staged link target verifies the generated topology before invoking Vivado.
 

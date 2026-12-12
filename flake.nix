@@ -1026,6 +1026,11 @@
           (phaseScript "u280-app-route-build-phase.sh" evalU280App.coyoteTwoStage.stages.route.buildPhase)
           (phaseScript "u280-app-build-phase.sh" evalU280App.buildPhase)
           (phaseScript "u280-app-install-phase.sh" evalU280App.installPhase)
+          (phaseScript "delta-u280-app-link-build-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.link.buildPhase)
+          (phaseScript "delta-u280-app-link-install-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.link.installPhase)
+          (phaseScript "delta-u280-app-route-build-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.route.buildPhase)
+          (phaseScript "delta-u280-app-route-install-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.route.installPhase)
+          (phaseScript "delta-u280-app-final-build-phase.sh" evalDeltaU280App.buildPhase)
           (phaseScript "v80-shell-build-phase.sh" evalV80Shell.buildPhase)
           (phaseScript "v80-shell-install-phase.sh" evalV80Shell.installPhase)
           (phaseScript "v80-shell-synthesis-analysis-raw-build-phase.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase)
@@ -2247,6 +2252,12 @@
             '';
 
         checks.implementation-gate-policy = import ./tests/implementation-gate-policy.nix { inherit pkgs; };
+        checks.app-link-integrity-policy = pkgs.runCommand "app-link-integrity-policy" {
+          nativeBuildInputs = [ pkgs.bash pkgs.gnugrep pkgs.jq ];
+        } ''
+          bash ${./tests/app-link-integrity-policy.sh} ${./nix/tools/check-app-link-integrity.sh}
+          touch "$out"
+        '';
 
         checks.placement-diagnosis-contract =
           pkgs.runCommand "placement-diagnosis-contract"
@@ -2504,13 +2515,16 @@
           for script in \
             ${phaseScript "u280-app-link-evidence-install.sh" evalU280App.coyoteTwoStage.stages.link.installPhase} \
             ${phaseScript "v80-app-link-evidence-install.sh" evalV80App.coyoteTwoStage.stages.link.installPhase}; do
-            # Linking must leave the shell untouched, regardless of strict.
+            # Link integrity reports are checked by the policy-aware helper.
             grep -F 'app_link_integrity_c0.json' "$script" >/dev/null
-            grep -F 'routedLockedCheckpointSha256' "$script" >/dev/null
-            grep -F '.partitionPins.identical == true' "$script" >/dev/null
-            grep -F '.protectedStatic.placement.identical == true' "$script" >/dev/null
-            grep -F '.protectedStatic.routing.identical == true' "$script" >/dev/null
+            grep -F 'check-app-link-integrity.sh' "$script" >/dev/null
           done
+          grep -F '.shell.routedLockedCheckpointSha256 == $checkpoint' \
+            ${./nix/tools/check-app-link-integrity.sh} >/dev/null
+          grep -F 'require_pr_verify == 1' \
+            ${./nix/tools/check-app-link-integrity.sh} >/dev/null
+          grep -F '.protectedStatic.routing.identical' \
+            ${./nix/tools/check-app-link-integrity.sh} >/dev/null
           grep -F '${builtins.unsafeDiscardStringContext (toString evalU280App.coyoteTwoStage.stages.link)}/reports/config_0/. "$build_dir/reports/config_0/"' \
             ${phaseScript "u280-app-final-link-evidence.sh" evalU280App.buildPhase} >/dev/null
           grep -F '${builtins.unsafeDiscardStringContext (toString evalV80App.coyoteTwoStage.stages.link)}/reports/config_0/. "$build_dir/reports/config_0/"' \

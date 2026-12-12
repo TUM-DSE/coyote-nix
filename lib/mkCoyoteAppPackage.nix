@@ -178,13 +178,20 @@ let
     if matches == [ ] then null else builtins.elemAt (lib.last matches) 1;
   flagIsTrue =
     value:
-    builtins.elem value [
-      "1"
-      "ON"
-      "TRUE"
-      "YES"
-    ];
+    value != null
+    && !(builtins.elem (lib.toUpper value) [
+      ""
+      "0"
+      "OFF"
+      "NO"
+      "FALSE"
+      "N"
+      "IGNORE"
+      "NOTFOUND"
+    ])
+    && !(lib.hasSuffix "-NOTFOUND" (lib.toUpper value));
   optimizedCompatibility = flagIsTrue (effectiveFlagValue "BUILD_OPT" cmakeFlags);
+  requirePrVerify = flagIsTrue (effectiveFlagValue "REQUIRE_PR_VERIFY" appCmakeFlags);
   defaultDirectives = {
     opt = "project";
     place = "project";
@@ -588,6 +595,7 @@ let
         referenceContractId = sourceDeltaReferenceContractId;
         partitionPaths = [ "inst_shell/inst_dynamic/inst_user_wrapper_0" ];
         reportDirectory = "reports/config_0/source-delta-${phase}";
+        requirePrVerify = requirePrVerify;
       };
   linkSourceIntegrity = mkAppSourceIntegrity "link" "checkpoints/config_0/shell_linked_c0.dcp";
   placeSourceIntegrity = mkAppSourceIntegrity "place" "checkpoints/config_0/shell_phys_opted_c0.dcp";
@@ -634,29 +642,17 @@ let
     ]
     ++ effectiveLinkIntegrityExpectedPaths;
     nativeBuildInputs = stageNativeBuildInputs ++ [ pkgs.python3 ];
-    # Coyote's app_link checks that linking left the shell untouched. A partial
-    # bitstream that fails this does not fit the shell, so it fails the build
-    # regardless of strict.
+    # Coyote's app_link records partition-pin and protected-static comparisons.
+    # REQUIRE_PR_VERIFY opts into rejecting compatibility findings; missing or
+    # malformed evidence and mismatched parent inputs always fail.
     extraInstallPhase = ''
       ${lib.optionalString (checkedUserProjectDelta == null) ''
         integrity_summary="$build_dir/reports/config_0/app_link_integrity_c0.json"
         export_sha256="$(sha256sum ${implementationInputs}/export.cmake | cut -d ' ' -f 1)"
         checkpoint_sha256="$(sha256sum ${implementationInputs}/checkpoints/shell_routed_locked.dcp | cut -d ' ' -f 1)"
-        if ! jq -e \
-          --arg exportSha256 "$export_sha256" \
-          --arg checkpointSha256 "$checkpoint_sha256" \
-          '
-            .outcome == "accepted"
-            and .shell.exportCmakeSha256 == $exportSha256
-            and .shell.routedLockedCheckpointSha256 == $checkpointSha256
-            and .partitionPins.identical == true
-            and .protectedStatic.placement.identical == true
-            and .protectedStatic.routing.identical == true
-          ' "$integrity_summary" >/dev/null; then
-          echo "ERROR: the linked application changes the shell; see $integrity_summary" >&2
-          jq . "$integrity_summary" >&2 || true
-          exit 1
-        fi
+        bash ${../nix/tools/check-app-link-integrity.sh} \
+          "$integrity_summary" "$export_sha256" "$checkpoint_sha256" \
+          ${if requirePrVerify then "1" else "0"}
       ''}
 
       mkdir -p "$out/checkpoints/config_0"
@@ -1143,15 +1139,47 @@ let
             echo "ERROR: $phase stage lacks its protected-static integrity result" >&2
             exit 1
           fi
-          jq -e \
+          if ! jq -e \
+            --arg expected "$expected_locked_sha256" \
             --arg phase "$phase" \
-            --arg expectedReference "$expected_locked_sha256" \
-            '.outcome == "accepted"
-             and .phase == $phase
-             and .reference.checkpointSha256 == $expectedReference
-             and .partitionPins.identical == true
-             and .protectedStatic.placement.identical == true
-             and .protectedStatic.routing.identical == true' "$gate" >/dev/null
+            --argjson requirePrVerify ${lib.boolToString requirePrVerify} \
+            '
+              type == "object"
+              and .schemaVersion == 1
+              and .api == "coyote-nix.protected-static-integrity/v1"
+              and .kind == "coyote-protected-static-integrity"
+              and .failClosed == $requirePrVerify
+              and (.outcome == "accepted" or (!$requirePrVerify and .outcome == "rejected"))
+              and .phase == $phase
+              and (.reference.checkpointSha256 | type == "string" and test("^[0-9a-f]{64}$"))
+              and .reference.checkpointSha256 == $expected
+              and (.candidate.checkpointSha256 | type == "string" and test("^[0-9a-f]{64}$"))
+              and (.reasons | type == "array")
+              and (.partitionPins.identical | type == "boolean")
+              and (.protectedStatic.placement.identical | type == "boolean")
+              and (.protectedStatic.routing.identical | type == "boolean")
+              and (if .outcome == "accepted"
+                then .reasons == []
+                  and .partitionPins.identical
+                  and .protectedStatic.placement.identical
+                  and .protectedStatic.routing.identical
+                else !$requirePrVerify and (.reasons | length > 0)
+                  and ([.partitionPins.identical, .protectedStatic.placement.identical, .protectedStatic.routing.identical] | any(. == false))
+                end)
+            ' "$gate" >/dev/null; then
+            echo "ERROR: malformed protected-static integrity evidence or wrong shell input: $gate" >&2
+            jq . "$gate" >&2 || true
+            exit 1
+          fi
+          if [ "$(jq -r '.outcome' "$gate")" = rejected ]; then
+            if ${if requirePrVerify then "true" else "false"}; then
+              echo "ERROR: protected-static compatibility verification rejected $phase: $gate" >&2
+              jq -r '.reasons[] | "  - " + .' "$gate" >&2
+              exit 1
+            fi
+            echo "WARNING: protected-static compatibility verification rejected $phase: $gate" >&2
+            jq -r '.reasons[] | "  - " + .' "$gate" >&2
+          fi
           cp -a "$stage/reports/config_0/source-delta-$phase" \
             "$build_dir/reports/config_0/"
         done

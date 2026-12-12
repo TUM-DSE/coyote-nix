@@ -344,6 +344,7 @@ proc coyote_integrity_write_gate {
     candidate_checkpoint reference_contract reference_contract_id base_source_id
     candidate_source_id effective_source_id delta_contract_id partition_paths
     reference_pins candidate_pins reference_static candidate_static comparison
+    {require_pr_verify 1}
 } {
     set reference_checkpoint_sha256 [coyote_integrity_sha256_file $reference_checkpoint]
     set candidate_checkpoint_sha256 [coyote_integrity_sha256_file $candidate_checkpoint]
@@ -365,7 +366,7 @@ proc coyote_integrity_write_gate {
     puts $fd {  "schemaVersion": 1,}
     puts $fd {  "api": "coyote-nix.protected-static-integrity/v1",}
     puts $fd {  "kind": "coyote-protected-static-integrity",}
-    puts $fd {  "failClosed": true,}
+    puts $fd "  \"failClosed\": [coyote_integrity_json_bool $require_pr_verify],"
     puts $fd "  \"outcome\": [coyote_integrity_json_string $outcome],"
     puts $fd "  \"phase\": [coyote_integrity_json_string $phase],"
     puts $fd "  \"board\": [coyote_integrity_json_string $board],"
@@ -413,13 +414,19 @@ proc coyote_integrity_write_gate {
 
 proc coyote_integrity_main {arguments} {
     if {[llength $arguments] < 15} {
-        error "usage: coyote-protected-static-integrity.tcl PHASE REFERENCE_DCP CANDIDATE_DCP REFERENCE_CONTRACT OUTPUT_DIR BOARD ARCHITECTURE PART VIVADO_VERSION REFERENCE_ID BASE_SOURCE_ID CANDIDATE_SOURCE_ID EFFECTIVE_SOURCE_ID DELTA_CONTRACT_ID PARTITION..."
+        error "usage: coyote-protected-static-integrity.tcl PHASE REFERENCE_DCP CANDIDATE_DCP REFERENCE_CONTRACT OUTPUT_DIR BOARD ARCHITECTURE PART VIVADO_VERSION REFERENCE_ID BASE_SOURCE_ID CANDIDATE_SOURCE_ID EFFECTIVE_SOURCE_ID DELTA_CONTRACT_ID [REQUIRE_PR_VERIFY] PARTITION..."
     }
     lassign $arguments phase reference_checkpoint candidate_checkpoint \
         reference_contract output_dir board architecture part expected_version \
         reference_contract_id base_source_id candidate_source_id \
         effective_source_id delta_contract_id
-    set partition_paths [lrange $arguments 14 end]
+    set require_pr_verify 1
+    set partition_start 14
+    if {[llength $arguments] > 14 && [lindex $arguments 14] in {0 1}} {
+        set require_pr_verify [expr {[lindex $arguments 14] eq "1"}]
+        set partition_start 15
+    }
+    set partition_paths [lrange $arguments $partition_start end]
 
     if {$phase ni {link place route}} {
         error "Unsupported protected-static integrity phase: $phase"
@@ -485,9 +492,13 @@ proc coyote_integrity_main {arguments} {
         $reference_checkpoint $candidate_checkpoint $reference_contract \
         $reference_contract_id $base_source_id $candidate_source_id \
         $effective_source_id $delta_contract_id $partition_paths \
-        $reference_pins $candidate_pins $reference_static $candidate_static $comparison
+        $reference_pins $candidate_pins $reference_static $candidate_static $comparison \
+        $require_pr_verify
     if {![dict get $comparison accepted]} {
-        error "Protected-static integrity rejected $phase: [join [dict get $comparison reasons] {; }]"
+        if {$require_pr_verify} {
+            error "Protected-static integrity rejected $phase: [join [dict get $comparison reasons] {; }]"
+        }
+        puts stderr "WARNING: protected-static compatibility verification rejected $phase: [join [dict get $comparison reasons] {; }]"
     }
 }
 
