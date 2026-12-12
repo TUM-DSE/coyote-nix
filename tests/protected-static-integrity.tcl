@@ -26,7 +26,7 @@ foreach required {
     {open_checkpoint $candidate_checkpoint}
     {set candidate_pins [coyote_integrity_capture_partition_pins}
     {set candidate_static [coyote_integrity_capture_protected_static}
-    {{  "failClosed": true,}}
+    {\"failClosed\": [coyote_integrity_json_bool $require_pr_verify]}
     {coyote_integrity_write_gate}
     {if {![dict get $comparison accepted]}}
 } {
@@ -151,5 +151,62 @@ require {[catch {coyote_integrity_main $unsafe_arguments} unsafe_reason]} \
     "unsafe partition path was accepted"
 require {[string match {*Unsafe partition path*} $unsafe_reason]} \
     "unsafe partition path had the wrong rejection: $unsafe_reason"
+
+# Exercise the real main procedure with mocked Vivado checkpoint observations:
+# a compatibility mismatch is report-only by default and fails in strict mode.
+set mock_root "$temporary/policy"
+file mkdir $mock_root
+foreach name {reference.dcp candidate.dcp contract.json} {
+    set handle [open "$mock_root/$name" w]
+    puts $handle $name
+    close $handle
+}
+set ::mock_checkpoint ""
+proc version {args} { return 2023.2 }
+proc open_checkpoint {path} { set ::mock_checkpoint [file tail $path] }
+proc close_project {} {}
+proc coyote_integrity_capture_partition_pins {paths output_path} {
+    set handle [open $output_path w]
+    puts $handle [expr {$::mock_checkpoint eq "candidate.dcp" ? "candidate" : "reference"}]
+    close $handle
+    set sha256 [coyote_integrity_sha256_file $output_path]
+    return [dict create objectCount 1 recordCount 1 physicalLocationCount 1 \
+        uniquePhysicalLocationCount 1 pblockSiteCount 1 \
+        locationsPerMillionPblockSites 1000000 sha256 $sha256]
+}
+proc coyote_integrity_capture_protected_static {paths placement_path routing_path} {
+    foreach output_path [list $placement_path $routing_path] {
+        set handle [open $output_path w]
+        puts $handle identical-static
+        close $handle
+    }
+    set placement_sha [coyote_integrity_sha256_file $placement_path]
+    set routing_sha [coyote_integrity_sha256_file $routing_path]
+    return [dict create \
+        placement [dict create objectCount 1 recordCount 1 sha256 $placement_sha] \
+        routing [dict create objectCount 1 recordCount 1 sha256 $routing_sha]]
+}
+set digest [string repeat a 64]
+set advisory_arguments [list link "$mock_root/reference.dcp" \
+    "$mock_root/candidate.dcp" "$mock_root/contract.json" \
+    "$mock_root/advisory" u280 ultrascale_plus xcu280-fsvh2892-2L-e \
+    2023.2 $digest $digest $digest $digest $digest 0 inst_shell]
+set advisory_reason ""
+require {![catch {coyote_integrity_main $advisory_arguments} advisory_reason]} \
+    "default protected-static compatibility finding failed: $advisory_reason"
+set advisory_handle [open "$mock_root/advisory/gate.json" r]
+set advisory_gate [read $advisory_handle]
+close $advisory_handle
+require {[string first {"failClosed": false} $advisory_gate] >= 0} \
+    "advisory protected-static result was not marked warn-only"
+require {[string first {"outcome": "rejected"} $advisory_gate] >= 0} \
+    "advisory protected-static result lost its rejection"
+set strict_arguments [lreplace $advisory_arguments 14 14 1]
+set strict_arguments [lreplace $strict_arguments 4 4 "$mock_root/strict"]
+set strict_reason ""
+require {[catch {coyote_integrity_main $strict_arguments} strict_reason]} \
+    "strict protected-static compatibility finding was accepted"
+require {[string match {*Protected-static integrity rejected link*} $strict_reason]} \
+    "strict protected-static result had the wrong rejection: $strict_reason"
 
 puts "COYOTE_PROTECTED_STATIC_INTEGRITY_PASS gate=$temporary/gate.json"

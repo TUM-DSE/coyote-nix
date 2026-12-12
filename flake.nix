@@ -14,16 +14,16 @@
       inputs.flake-utils.follows = "flake-utils";
       inputs.fpgahog.follows = "fpgahog";
     };
-    # With submodules: Coyote's network stack (hw/services/network) is one.
+    # Network-service consumers supply the private network submodule separately.
     coyote = {
-      url = "git+https://github.com/TUM-DSE/coyote?ref=master&submodules=1";
+      url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
       flake = false;
     };
     # The site whose Xilinx installation and boards the examples are built
     # for. Override it with `inputs.coyote-nix.inputs.site.follows`.
     site.url = "github:TUM-DSE/doctor-cluster-xilinx";
     coyoteDriver = {
-      url = "github:TUM-DSE/coyote/develop";
+      url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
       flake = false;
     };
     coyoteDeltaBase = {
@@ -400,6 +400,7 @@
             enforce = true;
           };
           timingOracle.enforce = true;
+          implementation.enforceTiming = true;
         };
         evalV80Shell = coyoteNixLib.mkCoyoteShellPackage {
           inherit pkgs;
@@ -427,6 +428,181 @@
             maxPaths = 64;
           };
         };
+        evalV80MultiRegionShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
+        evalV80MultiRegionDefaultClockShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-default-clock-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          cmakeFlags = [ "-DSCLK_F:STRING=250" ];
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
+        evalV80MultiRegionCustomClockShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-custom-clock-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          cmakeFlags = [ "-DSCLK_F:STRING=375" ];
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
+        evalV80MultiRegionApp = coyoteNixLib.mkCoyoteAppPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-app";
+          shellPackage = evalV80MultiRegionShell;
+        };
+        evalV80MultiRegionExternalStaticShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-external-static-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          staticPath = "/site/static/v80-gen5";
+          cmakeFlags = [ "-DPCIE_GEN:STRING=5" ];
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
+        evalV80MaxRegionShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-max-region-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          implementation.topology = {
+            configurations = 1;
+            regions = 15;
+          };
+        };
+        invalidV80TopologyEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteShellPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-topology-shell";
+            board = "v80";
+            xilinxVersion = "site-selected-v80-build-version";
+            implementation.topology = {
+              configurations = 2;
+              regions = 3;
+            };
+          }).coyoteTwoStage.topology
+        );
+        invalidV80RegionLimitEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteShellPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-region-limit-shell";
+            board = "v80";
+            xilinxVersion = "site-selected-v80-build-version";
+            implementation.topology = {
+              configurations = 1;
+              regions = 16;
+            };
+          }).coyoteTwoStage.physical.units.config_0.link.drvPath
+        );
+        invalidU280MultiRegionEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteShellPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-u280-multi-region-shell";
+            board = "u280";
+            xilinxVersion = "2023.2";
+            implementation.topology = {
+              configurations = 1;
+              regions = 2;
+            };
+          }).coyoteTwoStage.topology
+        );
+        invalidV80ShellRegionFlagEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteShellPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-region-flag-shell";
+            board = "v80";
+            xilinxVersion = "site-selected-v80-build-version";
+            cmakeFlags = [ "-DN_REGIONS:STRING=2" ];
+            implementation.topology = {
+              configurations = 1;
+              regions = 3;
+            };
+          }).coyoteTwoStage.physical.units.config_0.link.drvPath
+        );
+        invalidV80AppRegionFlagEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteAppPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-app-region-flag";
+            shellPackage = evalV80MultiRegionShell;
+            cmakeFlags = [ "-DN_REGIONS:STRING=2" ];
+          }).coyoteTwoStage.physical.stages.link.drvPath
+        );
+        invalidV80AppTopologyEval = builtins.tryEval (
+          (coyoteNixLib.mkCoyoteAppPackage {
+            inherit pkgs;
+            tools = evalTools;
+            coyoteRoot = ./.;
+            hwSource = ./.;
+            xilinxShareRoot = "/nonexistent/xilinx";
+            pname = "invalid-v80-multi-region-app";
+            shellPackage = evalV80MultiRegionShell;
+            implementation.topology = {
+              configurations = 1;
+              regions = 2;
+            };
+          }).coyoteTwoStage.topology
+        );
         evalV80ShellRetuned = coyoteNixLib.mkCoyoteShellPackage {
           inherit pkgs;
           tools = evalTools;
@@ -850,6 +1026,11 @@
           (phaseScript "u280-app-route-build-phase.sh" evalU280App.coyoteTwoStage.stages.route.buildPhase)
           (phaseScript "u280-app-build-phase.sh" evalU280App.buildPhase)
           (phaseScript "u280-app-install-phase.sh" evalU280App.installPhase)
+          (phaseScript "delta-u280-app-link-build-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.link.buildPhase)
+          (phaseScript "delta-u280-app-link-install-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.link.installPhase)
+          (phaseScript "delta-u280-app-route-build-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.route.buildPhase)
+          (phaseScript "delta-u280-app-route-install-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.route.installPhase)
+          (phaseScript "delta-u280-app-final-build-phase.sh" evalDeltaU280App.buildPhase)
           (phaseScript "v80-shell-build-phase.sh" evalV80Shell.buildPhase)
           (phaseScript "v80-shell-install-phase.sh" evalV80Shell.installPhase)
           (phaseScript "v80-shell-synthesis-analysis-raw-build-phase.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase)
@@ -866,6 +1047,8 @@
           (phaseScript "v80-app-build-phase.sh" evalV80App.buildPhase)
           (phaseScript "v80-app-install-phase.sh" evalV80App.installPhase)
         ];
+        # These checks evaluate packages whose supported host is x86_64 only.
+        x86Check = name: if system == "x86_64-linux" then name else null;
       in
       {
         checks.coyote-source-delta =
@@ -980,7 +1163,7 @@
               touch "$out"
             '';
 
-        checks.coyote-source-delta-package-api =
+        checks.${x86Check "coyote-source-delta-package-api"} =
           assert !invalidDeltaV80AppEval.success;
           assert !invalidMismatchedCoyoteAppEval.success;
           assert !invalidUnverifiedDeltaAppEval.success;
@@ -1086,7 +1269,7 @@
             touch "$out"
           '';
 
-        checks.subdivision-reference = import ./tests/subdivision-reference.nix {
+        checks.${x86Check "subdivision-reference"} = import ./tests/subdivision-reference.nix {
           inherit pkgs;
           coyoteLib = coyoteNixLib;
         };
@@ -1110,9 +1293,11 @@
             }
           ];
 
-        checks.driver-package-variants = import ./tests/driver-package-variants.nix { inherit pkgs; };
+        checks.${x86Check "driver-package-variants"} = import ./tests/driver-package-variants.nix {
+          inherit pkgs;
+        };
 
-        checks.examples = import ./tests/examples.nix { inherit pkgs coyoteNixLib; };
+        checks.${x86Check "examples"} = import ./tests/examples.nix { inherit pkgs coyoteNixLib; };
 
         # Coyote's examples for the site input's boards:
         #   nix build .#examples.u280.hello_world      host program and bitstream
@@ -1158,7 +1343,7 @@
           );
         };
 
-        checks.coyote-driver-build = coyoteNixLib.mkCoyoteDriverPackage {
+        checks.${x86Check "coyote-driver-build"} = coyoteNixLib.mkCoyoteDriverPackage {
           inherit pkgs;
           coyoteRoot = coyote;
           pname = "coyote-driver-build-check";
@@ -1167,7 +1352,7 @@
         };
 
         checks.coyote-app-link-integrity = defaultCoyoteSourceChecks.appLinkIntegrityContract;
-        checks.coyote-hls-tool-selection =
+        checks.${x86Check "coyote-hls-tool-selection"} =
           let
             toolsWithoutHls = evalTools // {
               vitis_hls = throw "Vitis HLS must not be evaluated for a Vivado-only stage";
@@ -1359,7 +1544,7 @@
           touch $out
         '';
 
-        checks.r5-boot-package =
+        checks.${x86Check "r5-boot-package"} =
           assert !mismatchedBootEval.success;
           pkgs.runCommand "r5-boot-package-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
             test -s ${fakeR5Deployment}/bitstreams/cyt_top.pdi
@@ -1450,7 +1635,7 @@
               touch "$out"
             '';
 
-        checks.board-packages-eval =
+        checks.${x86Check "board-packages-eval"} =
           assert
             evalReusedV80Synthesis."example-v80-candidate-v80-synth" == evalBoardPackages."example-v80-synth";
           assert !invalidLegacyU280StaticEval.success;
@@ -1559,7 +1744,164 @@
             touch "$out"
           '';
 
-        checks.two-stage-packages-eval =
+        checks.region-layout = import ./tests/region-layout.nix { inherit pkgs; };
+
+        checks.initial-configuration-reference =
+          pkgs.runCommand "initial-configuration-reference" { nativeBuildInputs = [ pkgs.jq ]; }
+            ''
+              tool=${./nix/tools/prepare-app-shell-inputs.sh}
+              shell="$TMPDIR/v80-shell"
+              mkdir -p "$shell/checkpoints/config_0" "$shell/checkpoints" "$shell/metadata"
+              printf 'fixture export\n' > "$shell/export.cmake"
+              printf 'fixture locked shell\n' > "$shell/checkpoints/shell_routed_locked.dcp"
+              printf 'complete implemented configuration\\n' \
+                > "$shell/checkpoints/config_0/shell_routed_c0.dcp"
+              reference_sha256="$(sha256sum "$shell/checkpoints/config_0/shell_routed_c0.dcp" | cut -d ' ' -f 1)"
+              jq -n --arg referenceSha256 "$reference_sha256" '{
+                kind: "coyote-shell",
+                board: "v80",
+                topology: {configurations: 1, regions: 3},
+                compatibility: {id: "fixture-shell-id"},
+                artifacts: [{
+                  path: "checkpoints/config_0/shell_routed_c0.dcp",
+                  sha256: $referenceSha256
+                }]
+              }' > "$shell/metadata/shell.json"
+              printf 'fixture-shell-id\n' > "$shell/metadata/compatibility-id"
+
+              bash "$tool" assemble "$shell" "$TMPDIR/assembled"
+              cmp "$shell/checkpoints/config_0/shell_routed_c0.dcp" \
+                "$TMPDIR/assembled/checkpoints/config_0/shell_routed_c0.dcp"
+              jq -e --arg sha256 "$reference_sha256" '
+                .required == true
+                and .checkpoint.path == "checkpoints/config_0/shell_routed_c0.dcp"
+                and .checkpoint.sha256 == $sha256
+                and .shellCompatibilityId == "fixture-shell-id"
+                and (.shellMetadataSha256 | test("^[0-9a-f]{64}$"))
+              ' "$TMPDIR/assembled/metadata/initial-configuration-reference.json" >/dev/null
+
+              printf 'replaced reference\n' > "$shell/checkpoints/config_0/shell_routed_c0.dcp"
+              if bash "$tool" validate "$shell"; then
+                echo 'changed full configuration reference unexpectedly passed validation' >&2
+                exit 1
+              fi
+              rm "$shell/checkpoints/config_0/shell_routed_c0.dcp"
+              if bash "$tool" assemble "$shell" "$TMPDIR/missing-reference"; then
+                echo 'missing full configuration reference unexpectedly assembled' >&2
+                exit 1
+              fi
+
+              u280="$TMPDIR/u280-shell"
+              mkdir -p "$u280/checkpoints" "$u280/metadata"
+              printf 'fixture export\n' > "$u280/export.cmake"
+              printf 'fixture locked U280 shell\n' > "$u280/checkpoints/shell_routed_locked.dcp"
+              jq -n '{
+                kind: "coyote-shell",
+                board: "u280",
+                compatibility: {id: "fixture-u280-id"},
+                artifacts: []
+              }' > "$u280/metadata/shell.json"
+              printf 'fixture-u280-id\n' > "$u280/metadata/compatibility-id"
+              bash "$tool" assemble "$u280" "$TMPDIR/u280-assembled"
+              jq -e '.required == false and .checkpoint == null' \
+                "$TMPDIR/u280-assembled/metadata/initial-configuration-reference.json" >/dev/null
+              touch "$out"
+            '';
+
+        checks.v80-static-clock-configuration =
+          let
+            staticDefaultFlags = evalV80MultiRegionShell.coyoteTwoStage.stages.staticSynthCmakeFlags;
+            staticCustomFlags = evalV80MultiRegionCustomClockShell.coyoteTwoStage.stages.staticSynthCmakeFlags;
+            cmakeArgs = flags: pkgs.lib.concatMapStringsSep " " pkgs.lib.escapeShellArg flags;
+            projectFile = pkgs.writeText "coyote-v80-clock-probe-CMakeLists.txt" ''
+              cmake_minimum_required(VERSION 3.16)
+              set(CYT_DIR "$ENV{COYOTE_ROOT}")
+              list(APPEND CMAKE_MODULE_PATH "''${CYT_DIR}/cmake")
+              find_package(CoyoteHW REQUIRED)
+              project(coyote_v80_clock_probe NONE)
+              validation_checks_hw()
+              file(WRITE "''${CMAKE_BINARY_DIR}/effective-sclk.txt" "''${SCLK_F}")
+            '';
+            project = pkgs.runCommand "coyote-v80-clock-probe-project" { } ''
+              mkdir -p "$out"
+              cp ${projectFile} "$out/CMakeLists.txt"
+            '';
+            configure =
+              {
+                name,
+                expected,
+                flags,
+              }:
+              ''
+                COYOTE_ROOT=${coyote} ${pkgs.cmake}/bin/cmake \
+                  -S ${project} -B "$TMPDIR/${name}" \
+                  -DFDEV_NAME:STRING=v80 \
+                  -DBUILD_APP:STRING=0 -DBUILD_STATIC:STRING=0 -DBUILD_SHELL:STRING=1 \
+                  -DEN_PR:STRING=1 -DEN_SHELL_PBLOCK:STRING=0 \
+                  -DN_CONFIG:STRING=1 -DN_REGIONS:STRING=3 \
+                  -DPCIE_GEN:STRING=4 ${flags}
+                test "$(<"$TMPDIR/${name}/effective-sclk.txt")" = ${pkgs.lib.escapeShellArg expected}
+              '';
+          in
+          pkgs.runCommand "v80-static-clock-configuration" { nativeBuildInputs = [ pkgs.cmake ]; } ''
+            mkdir -p "$TMPDIR/fake-vivado/bin"
+            touch "$TMPDIR/fake-vivado/bin/vivado"
+            chmod +x "$TMPDIR/fake-vivado/bin/vivado"
+            export XILINX_VIVADO="$TMPDIR/fake-vivado"
+            ${configure {
+              name = "default";
+              expected = "333";
+              flags = "";
+            }}
+            ${configure {
+              name = "coerced-250";
+              expected = "333";
+              flags = "-DSCLK_F:STRING=250";
+            }}
+            ${configure {
+              name = "custom-375";
+              expected = "375";
+              flags = "-DSCLK_F:STRING=375";
+            }}
+            COYOTE_ROOT=${coyote} ${pkgs.cmake}/bin/cmake \
+              -S ${project} -B "$TMPDIR/static-333" ${cmakeArgs staticDefaultFlags}
+            test "$(<"$TMPDIR/static-333/effective-sclk.txt")" = \
+              ${evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz}
+            COYOTE_ROOT=${coyote} ${pkgs.cmake}/bin/cmake \
+              -S ${project} -B "$TMPDIR/static-375" ${cmakeArgs staticCustomFlags}
+            test "$(<"$TMPDIR/static-375/effective-sclk.txt")" = \
+              ${evalV80MultiRegionCustomClockShell.coyoteTwoStage.shellClockFrequencyMHz}
+            touch "$out"
+          '';
+
+        checks.region-checkpoint-copy = pkgs.runCommand "region-checkpoint-copy" { } ''
+          helper=${./nix/tools/copy-config-region-checkpoints.sh}
+          source="$TMPDIR/source"
+          destination="$TMPDIR/destination"
+          mkdir -p "$source"
+          for region in 0 1 2; do
+            printf 'distinct-region-%s\n' "$region" > "$source/user_synthed_c0_$region.dcp"
+          done
+          bash "$helper" "$source" "$destination" 3
+          for region in 0 1 2; do
+            test "$(<"$destination/user_synthed_c0_$region.dcp")" = "distinct-region-$region"
+          done
+
+          mkdir -p "$TMPDIR/default-source"
+          printf 'default-region\n' > "$TMPDIR/default-source/user_synthed_c0_0.dcp"
+          bash "$helper" "$TMPDIR/default-source" "$TMPDIR/default-destination" 1
+          test "$(<"$TMPDIR/default-destination/user_synthed_c0_0.dcp")" = default-region
+          test "$(find "$TMPDIR/default-destination" -type f | wc -l)" -eq 1
+
+          rm "$source/user_synthed_c0_1.dcp"
+          if bash "$helper" "$source" "$TMPDIR/missing-destination" 3; then
+            echo 'missing region-1 checkpoint unexpectedly copied' >&2
+            exit 1
+          fi
+          touch "$out"
+        '';
+
+        checks.${x86Check "two-stage-packages-eval"} =
           assert !evalV80App.coyoteTwoStage.elaboration.enabled;
           assert evalV80ElaboratedApp.coyoteTwoStage.elaboration.enabled;
           assert evalV80ElaboratedApp.coyoteTwoStage.elaboration.canonicalBuildDependency;
@@ -1596,6 +1938,8 @@
           assert evalU280Shell.coyoteTwoStage.timingOracle.policy.rejectRqaBelow == 3;
           assert evalU280Shell.coyoteTwoStage.enShellPblock;
           assert !evalU280Shell.coyoteTwoStage.physical.strict;
+          assert evalU280Shell.coyoteTwoStage.implementation.enforceTiming;
+          assert evalU280Shell.coyoteTwoStage.implementation.timingPolicy == "enforce";
           assert evalU280Shell.coyoteTwoStage.physical.combineOptPlace;
           assert evalU280Shell.coyoteTwoStage.physical.units ? shell;
           assert evalU280Shell.coyoteTwoStage.physical.units.shell ? link;
@@ -1605,7 +1949,66 @@
           assert evalU280Shell.coyoteTwoStage.physical.units.shell ? validate;
           assert evalU280Shell.coyoteTwoStage.physical.units ? config_0;
           assert evalU280Shell.coyoteTwoStage.physical.units.config_0 ? finalize;
+          assert
+            evalV80MultiRegionShell.coyoteTwoStage.topology == {
+              configurations = 1;
+              regions = 3;
+            };
+          assert builtins.elem "-DN_REGIONS:STRING=3" evalV80MultiRegionShell.coyoteTwoStage.shellCmakeFlags;
+          assert evalV80MultiRegionShell.coyoteTwoStage.stages.staticSynth != null;
+          assert evalV80MultiRegionExternalStaticShell.coyoteTwoStage.stages.staticSynth == null;
+          assert evalV80Shell.coyoteTwoStage.stages.staticSynth == null;
+          assert evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz == "333";
+          assert
+            evalV80MultiRegionShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz
+            == evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz;
+          assert evalV80MultiRegionDefaultClockShell.coyoteTwoStage.shellClockFrequencyMHz == "333";
+          assert
+            evalV80MultiRegionDefaultClockShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz
+            == evalV80MultiRegionDefaultClockShell.coyoteTwoStage.shellClockFrequencyMHz;
+          assert evalV80MultiRegionCustomClockShell.coyoteTwoStage.shellClockFrequencyMHz == "375";
+          assert
+            evalV80MultiRegionCustomClockShell.coyoteTwoStage.staticCheckpointClockFrequencyMHz
+            == evalV80MultiRegionCustomClockShell.coyoteTwoStage.shellClockFrequencyMHz;
+          assert
+            evalV80MultiRegionShell.coyoteTwoStage.expectedBitstreams == [
+              "cyt_top.pdi"
+              "config_0/vfpga_c0_0.pdi"
+              "config_0/vfpga_c0_1.pdi"
+              "config_0/vfpga_c0_2.pdi"
+            ];
+          assert evalV80MultiRegionExternalStaticShell.coyoteTwoStage.staticPath == "/site/static/v80-gen5";
+          assert
+            evalV80MultiRegionExternalStaticShell.coyoteTwoStage.staticCheckpoint
+            == "/site/static/v80-gen5/static_synthed_v80_gen5.dcp";
+          assert evalV80ShellRetuned.coyoteTwoStage.staticPath == "/nonexistent/external-static-marker";
+          assert
+            evalV80ShellRetuned.coyoteTwoStage.staticCheckpoint
+            == "/nonexistent/external-static-marker/static_synthed_v80_gen4.dcp";
+          assert evalV80MaxRegionShell.coyoteTwoStage.topology.regions == 15;
+          assert builtins.length evalV80MaxRegionShell.coyoteTwoStage.expectedBitstreams == 16;
+          assert builtins.elem "config_0/vfpga_c0_14.pdi"
+            evalV80MaxRegionShell.coyoteTwoStage.expectedBitstreams;
+          assert
+            evalV80MultiRegionApp.coyoteTwoStage.topology == {
+              configurations = 1;
+              regions = 3;
+            };
+          assert
+            evalV80MultiRegionApp.coyoteTwoStage.expectedBitstreams == [
+              "config_0/vfpga_c0_0.pdi"
+              "config_0/vfpga_c0_1.pdi"
+              "config_0/vfpga_c0_2.pdi"
+            ];
+          assert !invalidV80TopologyEval.success;
+          assert !invalidV80RegionLimitEval.success;
+          assert !invalidU280MultiRegionEval.success;
+          assert !invalidV80ShellRegionFlagEval.success;
+          assert !invalidV80AppRegionFlagEval.success;
+          assert !invalidV80AppTopologyEval.success;
           assert evalV80Shell.coyoteTwoStage.kind == "shell";
+          assert !evalV80Shell.coyoteTwoStage.implementation.enforceTiming;
+          assert evalV80Shell.coyoteTwoStage.implementation.timingPolicy == "warn";
           assert !evalV80Shell.coyoteTwoStage.physical.combineOptPlace;
           assert
             evalV80Shell.coyoteTwoStage.stageNames == [
@@ -1677,9 +2080,17 @@
           assert evalU280App.coyoteTwoStage.physical.combineOptPlace;
           assert evalU280App.coyoteTwoStage.physical.stages.opt == null;
           assert evalU280App.coyoteTwoStage.shellPath == toString evalU280Shell;
+          assert !evalU280App.coyoteTwoStage.implementation.enforceTiming;
+          assert evalU280App.coyoteTwoStage.implementation.timingPolicy == "warn";
           assert builtins.elem "-DBUILD_APP:STRING=1" evalU280App.coyoteTwoStage.appCmakeFlags;
           assert builtins.elem "-DSHELL_PATH=${evalU280Shell}" evalU280App.coyoteTwoStage.appCmakeFlags;
           assert evalV80App.coyoteTwoStage.kind == "app";
+          assert evalV80App.coyoteTwoStage.physical.initialConfigurationReference.required;
+          assert
+            evalV80App.coyoteTwoStage.physical.initialConfigurationReference.checkpoint
+            == "checkpoints/config_0/shell_routed_c0.dcp";
+          assert !evalU280App.coyoteTwoStage.physical.initialConfigurationReference.required;
+          assert evalU280App.coyoteTwoStage.physical.initialConfigurationReference.checkpoint == null;
           assert
             evalV80App.coyoteTwoStage.stageNames == [
               "synth"
@@ -1845,6 +2256,19 @@
             '';
 
         checks.implementation-gate-policy = import ./tests/implementation-gate-policy.nix { inherit pkgs; };
+        checks.app-link-integrity-policy =
+          pkgs.runCommand "app-link-integrity-policy"
+            {
+              nativeBuildInputs = [
+                pkgs.bash
+                pkgs.gnugrep
+                pkgs.jq
+              ];
+            }
+            ''
+              bash ${./tests/app-link-integrity-policy.sh} ${./nix/tools/check-app-link-integrity.sh}
+              touch "$out"
+            '';
 
         checks.placement-diagnosis-contract =
           pkgs.runCommand "placement-diagnosis-contract"
@@ -1934,187 +2358,192 @@
               ' "$out/artifacts.json" >/dev/null
             '';
 
-        checks.two-stage-generated-shell-syntax = pkgs.runCommand "two-stage-generated-shell-syntax" { } ''
-          ${pkgs.lib.concatMapStringsSep "\n" (script: ''
-            ${pkgs.bash}/bin/bash -n ${script}
-          '') twoStagePhaseScripts}
-          grep -F 'make synthesis_analysis' \
-            ${phaseScript "v80-analysis-contract.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase} >/dev/null
-          if grep -F '/nonexistent/external-static-marker' \
-            ${phaseScript "v80-analysis-static-independence.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase} >/dev/null; then
-            echo 'raw synthesis analysis unexpectedly depends on the external static checkpoint' >&2
-            exit 1
-          fi
-          if grep -E '^[[:space:]]*make (synth|timing_oracle|app|bitgen)[[:space:]]*$' \
-            ${phaseScript "v80-analysis-no-implementation.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase} >/dev/null; then
-            echo 'raw synthesis analysis unexpectedly invokes a later build stage' >&2
-            exit 1
-          fi
-          grep -F 'resident-shell-synth' \
-            ${phaseScript "v80-synth-reuse-contract.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null
-          if grep -F 'synthesis-analysis-raw' \
-            ${phaseScript "v80-synth-diagnostic-independence.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null; then
-            echo 'canonical shell synthesis unexpectedly depends on synthesized-shell analysis' >&2
-            exit 1
-          fi
-          grep -F 'cp -a ' \
-            ${phaseScript "v80-synth-preserve-checkpoint-times.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null
-          grep -F '.imported-stage-timestamp' \
-            ${phaseScript "v80-synth-normalize-checkpoint-times.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null
-          if grep -F 'example-v80-shell-synthesis-analysis-gate' \
-            ${phaseScript "v80-synth-policy-independence.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null; then
-            echo 'shell synthesis unexpectedly depends on synthesis classification policy' >&2
-            exit 1
-          fi
-          if grep -F 'synthesis-analysis-gate' \
-            ${phaseScript "v80-oracle-advisory-contract.sh" evalV80Shell.coyoteTwoStage.stages.timingOracle.buildPhase} >/dev/null; then
-            echo 'timing oracle unexpectedly depends on synthesized-shell classification' >&2
-            exit 1
-          fi
-          test -x ${pkgs.python3}/bin/python3
-          u280_rqa_script=${phaseScript "u280-physical-rqa-safety.sh" evalU280Shell.coyoteTwoStage.physical.units.shell.place.buildPhase}
-          grep -F 'chmod u+w "$build_dir/base.tcl" "$build_dir/physical_stage.tcl"' "$u280_rqa_script" >/dev/null
-          grep -F 'patch-u280-vivado-2023.2-physical-stage.py' "$u280_rqa_script" >/dev/null
-          mkdir generated-rqa-test
-          cat > generated-rqa-test/base.tcl <<'EOF'
-              set congestion_path "$report_dir/_congestion.rpt"
-              set complexity_path "$report_dir/_complexity.rpt"
-              set logic_levels_path "$report_dir/_logic_levels.rpt"
-              set high_fanout_path "$report_dir/_high_fanout.rpt"
-              set output_path "$report_dir/_diagnosis.json"
-              set prefix "shell_"
-              if {$phase in {opt place}} {
-                  set utilization_path "$report_dir/_utilization.rpt"
-                  set timing_path "$report_dir/_timing_summary.rpt"
-                  set rqa_report "$report_dir/_qor_assessment.rpt"
-                  report_qor_assessment
-              }
-              set unrouted ""
-              set route_report "$report_dir/_route_status.rpt"
-              if {$phase in {route validate}} {
-              } elseif {$phase in {opt place}} {
-              }
-          EOF
-          cat > generated-rqa-test/physical_stage.tcl <<'EOF'
-              set phase "place"
-              open_checkpoint $input_dcp
-              switch -- $phase {
-                  opt {
-                      set directive "project"
-                      if {$directive ne ""} { opt_design -directive $directive } else { opt_design }
+        checks.${x86Check "two-stage-generated-shell-syntax"} =
+          pkgs.runCommand "two-stage-generated-shell-syntax" { }
+            ''
+              ${pkgs.lib.concatMapStringsSep "\n" (script: ''
+                ${pkgs.bash}/bin/bash -n ${script}
+              '') twoStagePhaseScripts}
+              grep -F 'make synthesis_analysis' \
+                ${phaseScript "v80-analysis-contract.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase} >/dev/null
+              if grep -F '/nonexistent/external-static-marker' \
+                ${phaseScript "v80-analysis-static-independence.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase} >/dev/null; then
+                echo 'raw synthesis analysis unexpectedly depends on the external static checkpoint' >&2
+                exit 1
+              fi
+              if grep -E '^[[:space:]]*make (synth|timing_oracle|app|bitgen)[[:space:]]*$' \
+                ${phaseScript "v80-analysis-no-implementation.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase} >/dev/null; then
+                echo 'raw synthesis analysis unexpectedly invokes a later build stage' >&2
+                exit 1
+              fi
+              grep -F 'resident-shell-synth' \
+                ${phaseScript "v80-synth-reuse-contract.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null
+              if grep -F 'synthesis-analysis-raw' \
+                ${phaseScript "v80-synth-diagnostic-independence.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null; then
+                echo 'canonical shell synthesis unexpectedly depends on synthesized-shell analysis' >&2
+                exit 1
+              fi
+              grep -F 'cp -a ' \
+                ${phaseScript "v80-synth-preserve-checkpoint-times.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null
+              grep -F '.imported-stage-timestamp' \
+                ${phaseScript "v80-synth-normalize-checkpoint-times.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null
+              if grep -F 'example-v80-shell-synthesis-analysis-gate' \
+                ${phaseScript "v80-synth-policy-independence.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null; then
+                echo 'shell synthesis unexpectedly depends on synthesis classification policy' >&2
+                exit 1
+              fi
+              if grep -F 'synthesis-analysis-gate' \
+                ${phaseScript "v80-oracle-advisory-contract.sh" evalV80Shell.coyoteTwoStage.stages.timingOracle.buildPhase} >/dev/null; then
+                echo 'timing oracle unexpectedly depends on synthesized-shell classification' >&2
+                exit 1
+              fi
+              test -x ${pkgs.python3}/bin/python3
+              u280_rqa_script=${phaseScript "u280-physical-rqa-safety.sh" evalU280Shell.coyoteTwoStage.physical.units.shell.place.buildPhase}
+              grep -F 'chmod u+w "$build_dir/base.tcl" "$build_dir/physical_stage.tcl"' "$u280_rqa_script" >/dev/null
+              grep -F 'patch-u280-vivado-2023.2-physical-stage.py' "$u280_rqa_script" >/dev/null
+              mkdir generated-rqa-test
+              cat > generated-rqa-test/base.tcl <<'EOF'
+                  set congestion_path "$report_dir/_congestion.rpt"
+                  set complexity_path "$report_dir/_complexity.rpt"
+                  set logic_levels_path "$report_dir/_logic_levels.rpt"
+                  set high_fanout_path "$report_dir/_high_fanout.rpt"
+                  set output_path "$report_dir/_diagnosis.json"
+                  set prefix "shell_"
+                  if {$phase in {opt place}} {
+                      set utilization_path "$report_dir/_utilization.rpt"
+                      set timing_path "$report_dir/_timing_summary.rpt"
+                      set rqa_report "$report_dir/_qor_assessment.rpt"
+                      report_qor_assessment
                   }
-                  place {
-                      if {$place_directive ne ""} { place_design -directive $place_directive } else { place_design }
+                  set unrouted ""
+                  set route_report "$report_dir/_route_status.rpt"
+                  if {$phase in {route validate}} {
+                  } elseif {$phase in {opt place}} {
                   }
-                  route {
+              EOF
+              cat > generated-rqa-test/physical_stage.tcl <<'EOF'
+                  set phase "place"
+                  open_checkpoint $input_dcp
+                  switch -- $phase {
+                      opt {
+                          set directive "project"
+                          if {$directive ne ""} { opt_design -directive $directive } else { opt_design }
+                      }
+                      place {
+                          if {$place_directive ne ""} { place_design -directive $place_directive } else { place_design }
+                      }
+                      route {
+                      }
                   }
-              }
-              if {$incremental_mode eq "reference" && $phase in {place route}} {
-                  report_incremental_reuse
-              }
-              write_implementation_observations
-              write_checkpoint -force $output_dcp
-              close_project
-          EOF
-          chmod a-w generated-rqa-test/base.tcl generated-rqa-test/physical_stage.tcl
-          chmod u+w generated-rqa-test/base.tcl generated-rqa-test/physical_stage.tcl
-          ${pkgs.python3}/bin/python3 \
-            ${./nix/tools/patch-u280-vivado-2023.2-physical-stage.py} \
-            generated-rqa-test/base.tcl generated-rqa-test/physical_stage.tcl
-          grep -F 'set prefix "shell_''${phase}"' generated-rqa-test/base.tcl >/dev/null
-          grep -F 'if {0 && $phase in {opt place}} {' generated-rqa-test/base.tcl >/dev/null
-          grep -F '"$report_dir/''${prefix}_timing_summary''${report_suffix}.rpt"' generated-rqa-test/base.tcl >/dev/null
-          grep -F 'QoR Assessment unavailable: disabled for U280 under Vivado 2023.2' generated-rqa-test/base.tcl >/dev/null
-          if grep -F '$report_dir/_' generated-rqa-test/base.tcl >/dev/null; then
-            echo 'U280 physical report path lost its Tcl runtime prefix during CMake configuration' >&2
-            exit 1
-          fi
-          mkdir generated-current-rqa-test
-          cat > generated-current-rqa-test/base.tcl <<'EOF'
-              set output_path [file join $report_dir [format "%s_diagnosis%s.json" $prefix $report_suffix]]
-              if {$phase eq "validate"} {
-                  set prefix "shell"
-              } else {
-                  set prefix [format "shell_%s" $phase]
-              }
-              set timing_path [file join $report_dir [format "%s_timing_summary%s.rpt" $prefix $report_suffix]]
-              if {$phase in {opt place}} {
-                  set rqa_report [file join $report_dir [format "%s_qor_assessment%s.rpt" $prefix $report_suffix]]
-                  report_qor_assessment
-              }
-              set unrouted ""
-          EOF
-          cp generated-rqa-test/physical_stage.tcl generated-current-rqa-test/physical_stage.tcl
-          ${pkgs.python3}/bin/python3 \
-            ${./nix/tools/patch-u280-vivado-2023.2-physical-stage.py} \
-            generated-current-rqa-test/base.tcl generated-current-rqa-test/physical_stage.tcl
-          grep -F 'if {0 && $phase in {opt place}} {' generated-current-rqa-test/base.tcl >/dev/null
-          grep -F 'QoR Assessment unavailable: disabled for U280 under Vivado 2023.2' \
-            generated-current-rqa-test/base.tcl >/dev/null
-          awk '/^        place \{/ { copying = 1 } /^        route \{/ { copying = 0 } copying { print }' \
-            generated-rqa-test/physical_stage.tcl > generated-rqa-test/place-case.tcl
-          grep -F 'opt_design -directive $directive' generated-rqa-test/place-case.tcl >/dev/null
-          test "$(grep -n 'write_checkpoint -force' generated-rqa-test/physical_stage.tcl | cut -d: -f1)" -lt \
-            "$(grep -n 'write_implementation_observations' generated-rqa-test/physical_stage.tcl | cut -d: -f1)"
-          if grep -F 'if {0 && $phase in {opt place}} {' \
-            ${phaseScript "v80-physical-rqa-availability.sh" evalV80Shell.coyoteTwoStage.physical.units.config_0.opt.buildPhase} >/dev/null; then
-            echo 'physical QoR Assessment was unexpectedly disabled for V80' >&2
-            exit 1
-          fi
-          for script in \
-            ${phaseScript "u280-physical-diagnostic-independence.sh" evalU280Shell.coyoteTwoStage.physical.units.shell.link.buildPhase} \
-            ${phaseScript "v80-physical-diagnostic-independence.sh" evalV80Shell.coyoteTwoStage.physical.units.config_0.link.buildPhase}; do
-            if grep -E '(synthesis-analysis|timing-oracle)-gate' "$script" >/dev/null; then
-              echo "canonical implementation unexpectedly depends on a predictive diagnostic: $script" >&2
-              exit 1
-            fi
-          done
-          if grep -F '/nonexistent/external-static-marker' \
-            ${phaseScript "v80-synth-static-independence.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null; then
-            echo 'shell synthesis unexpectedly depends on the external static checkpoint' >&2
-            exit 1
-          fi
-          grep -F '/nonexistent/external-static-marker' \
-            ${phaseScript "v80-oracle-static-contract.sh" evalV80Shell.coyoteTwoStage.stages.timingOracle.buildPhase} >/dev/null
-          grep -F '.postPlace != null' \
-            ${phaseScript "v80-oracle-placement-artifact-contract.sh" evalV80Shell.coyoteTwoStage.stages.timingOracle.installPhase} >/dev/null
-          grep -F 'bitstreams/complete' \
-            ${phaseScript "v80-shell-bitgen-completion-contract.sh" evalV80Shell.buildPhase} >/dev/null
-          u280_elaboration_script=${phaseScript "u280-app-elaboration-command.sh" evalU280App.coyoteTwoStage.stages.elaboration.buildPhase}
-          grep -F 'make project' "$u280_elaboration_script" >/dev/null
-          grep -F 'coyote-app-elaboration.tcl' "$u280_elaboration_script" >/dev/null
-          if grep -E '^[[:space:]]*make (synth|app|bitgen)[[:space:]]*$' "$u280_elaboration_script" >/dev/null; then
-            echo 'U280 RTL elaboration unexpectedly invokes synthesis or implementation' >&2
-            exit 1
-          fi
-          grep -F 'example-u280-app-elaboration-0.1.0' \
-            ${phaseScript "u280-app-elaboration-gate-dependency.sh" evalU280App.coyoteTwoStage.stages.synth.buildPhase} >/dev/null
-          grep -F 'bitstreams/complete' \
-            ${phaseScript "u280-app-bitgen-completion-contract.sh" evalU280App.buildPhase} >/dev/null
-          grep -F 'IMPLEMENTATION_TELEMETRY_PATH' \
-            ${phaseScript "v80-route-telemetry-contract.sh" evalV80Shell.coyoteTwoStage.stages.route.buildPhase} >/dev/null
-          grep -F 'reports/config_0/shell_route_physical_c0.json' \
-            ${phaseScript "v80-route-report-layout.sh" evalV80Shell.coyoteTwoStage.stages.route.buildPhase} >/dev/null
-          grep -F 'metadata/primary-tool.json' \
-            ${phaseScript "v80-image-primary-tool-contract.sh" evalV80Shell.installPhase} >/dev/null
-          grep -F 'metadata/execution.json' \
-            ${phaseScript "v80-route-execution-contract.sh" evalV80Shell.coyoteTwoStage.stages.route.installPhase} >/dev/null
-          for script in \
-            ${phaseScript "u280-app-link-evidence-install.sh" evalU280App.coyoteTwoStage.stages.link.installPhase} \
-            ${phaseScript "v80-app-link-evidence-install.sh" evalV80App.coyoteTwoStage.stages.link.installPhase}; do
-            # Linking must leave the shell untouched, regardless of strict.
-            grep -F 'app_link_integrity_c0.json' "$script" >/dev/null
-            grep -F 'routedLockedCheckpointSha256' "$script" >/dev/null
-            grep -F '.partitionPins.identical == true' "$script" >/dev/null
-            grep -F '.protectedStatic.placement.identical == true' "$script" >/dev/null
-            grep -F '.protectedStatic.routing.identical == true' "$script" >/dev/null
-          done
-          grep -F '${builtins.unsafeDiscardStringContext (toString evalU280App.coyoteTwoStage.stages.link)}/reports/config_0/. "$build_dir/reports/config_0/"' \
-            ${phaseScript "u280-app-final-link-evidence.sh" evalU280App.buildPhase} >/dev/null
-          grep -F '${builtins.unsafeDiscardStringContext (toString evalV80App.coyoteTwoStage.stages.link)}/reports/config_0/. "$build_dir/reports/config_0/"' \
-            ${phaseScript "v80-app-final-link-evidence.sh" evalV80App.buildPhase} >/dev/null
-          touch $out
-        '';
+                  if {$incremental_mode eq "reference" && $phase in {place route}} {
+                      report_incremental_reuse
+                  }
+                  write_implementation_observations
+                  write_checkpoint -force $output_dcp
+                  close_project
+              EOF
+              chmod a-w generated-rqa-test/base.tcl generated-rqa-test/physical_stage.tcl
+              chmod u+w generated-rqa-test/base.tcl generated-rqa-test/physical_stage.tcl
+              ${pkgs.python3}/bin/python3 \
+                ${./nix/tools/patch-u280-vivado-2023.2-physical-stage.py} \
+                generated-rqa-test/base.tcl generated-rqa-test/physical_stage.tcl
+              grep -F 'set prefix "shell_''${phase}"' generated-rqa-test/base.tcl >/dev/null
+              grep -F 'if {0 && $phase in {opt place}} {' generated-rqa-test/base.tcl >/dev/null
+              grep -F '"$report_dir/''${prefix}_timing_summary''${report_suffix}.rpt"' generated-rqa-test/base.tcl >/dev/null
+              grep -F 'QoR Assessment unavailable: disabled for U280 under Vivado 2023.2' generated-rqa-test/base.tcl >/dev/null
+              if grep -F '$report_dir/_' generated-rqa-test/base.tcl >/dev/null; then
+                echo 'U280 physical report path lost its Tcl runtime prefix during CMake configuration' >&2
+                exit 1
+              fi
+              mkdir generated-current-rqa-test
+              cat > generated-current-rqa-test/base.tcl <<'EOF'
+                  set output_path [file join $report_dir [format "%s_diagnosis%s.json" $prefix $report_suffix]]
+                  if {$phase eq "validate"} {
+                      set prefix "shell"
+                  } else {
+                      set prefix [format "shell_%s" $phase]
+                  }
+                  set timing_path [file join $report_dir [format "%s_timing_summary%s.rpt" $prefix $report_suffix]]
+                  if {$phase in {opt place}} {
+                      set rqa_report [file join $report_dir [format "%s_qor_assessment%s.rpt" $prefix $report_suffix]]
+                      report_qor_assessment
+                  }
+                  set unrouted ""
+              EOF
+              cp generated-rqa-test/physical_stage.tcl generated-current-rqa-test/physical_stage.tcl
+              ${pkgs.python3}/bin/python3 \
+                ${./nix/tools/patch-u280-vivado-2023.2-physical-stage.py} \
+                generated-current-rqa-test/base.tcl generated-current-rqa-test/physical_stage.tcl
+              grep -F 'if {0 && $phase in {opt place}} {' generated-current-rqa-test/base.tcl >/dev/null
+              grep -F 'QoR Assessment unavailable: disabled for U280 under Vivado 2023.2' \
+                generated-current-rqa-test/base.tcl >/dev/null
+              awk '/^        place \{/ { copying = 1 } /^        route \{/ { copying = 0 } copying { print }' \
+                generated-rqa-test/physical_stage.tcl > generated-rqa-test/place-case.tcl
+              grep -F 'opt_design -directive $directive' generated-rqa-test/place-case.tcl >/dev/null
+              test "$(grep -n 'write_checkpoint -force' generated-rqa-test/physical_stage.tcl | cut -d: -f1)" -lt \
+                "$(grep -n 'write_implementation_observations' generated-rqa-test/physical_stage.tcl | cut -d: -f1)"
+              if grep -F 'if {0 && $phase in {opt place}} {' \
+                ${phaseScript "v80-physical-rqa-availability.sh" evalV80Shell.coyoteTwoStage.physical.units.config_0.opt.buildPhase} >/dev/null; then
+                echo 'physical QoR Assessment was unexpectedly disabled for V80' >&2
+                exit 1
+              fi
+              for script in \
+                ${phaseScript "u280-physical-diagnostic-independence.sh" evalU280Shell.coyoteTwoStage.physical.units.shell.link.buildPhase} \
+                ${phaseScript "v80-physical-diagnostic-independence.sh" evalV80Shell.coyoteTwoStage.physical.units.config_0.link.buildPhase}; do
+                if grep -E '(synthesis-analysis|timing-oracle)-gate' "$script" >/dev/null; then
+                  echo "canonical implementation unexpectedly depends on a predictive diagnostic: $script" >&2
+                  exit 1
+                fi
+              done
+              if grep -F '/nonexistent/external-static-marker' \
+                ${phaseScript "v80-synth-static-independence.sh" evalV80Shell.coyoteTwoStage.stages.synth.buildPhase} >/dev/null; then
+                echo 'shell synthesis unexpectedly depends on the external static checkpoint' >&2
+                exit 1
+              fi
+              grep -F '/nonexistent/external-static-marker' \
+                ${phaseScript "v80-oracle-static-contract.sh" evalV80Shell.coyoteTwoStage.stages.timingOracle.buildPhase} >/dev/null
+              grep -F '.postPlace != null' \
+                ${phaseScript "v80-oracle-placement-artifact-contract.sh" evalV80Shell.coyoteTwoStage.stages.timingOracle.installPhase} >/dev/null
+              grep -F 'bitstreams/complete' \
+                ${phaseScript "v80-shell-bitgen-completion-contract.sh" evalV80Shell.buildPhase} >/dev/null
+              u280_elaboration_script=${phaseScript "u280-app-elaboration-command.sh" evalU280App.coyoteTwoStage.stages.elaboration.buildPhase}
+              grep -F 'make project' "$u280_elaboration_script" >/dev/null
+              grep -F 'coyote-app-elaboration.tcl' "$u280_elaboration_script" >/dev/null
+              if grep -E '^[[:space:]]*make (synth|app|bitgen)[[:space:]]*$' "$u280_elaboration_script" >/dev/null; then
+                echo 'U280 RTL elaboration unexpectedly invokes synthesis or implementation' >&2
+                exit 1
+              fi
+              grep -F 'example-u280-app-elaboration-0.1.0' \
+                ${phaseScript "u280-app-elaboration-gate-dependency.sh" evalU280App.coyoteTwoStage.stages.synth.buildPhase} >/dev/null
+              grep -F 'bitstreams/complete' \
+                ${phaseScript "u280-app-bitgen-completion-contract.sh" evalU280App.buildPhase} >/dev/null
+              grep -F 'IMPLEMENTATION_TELEMETRY_PATH' \
+                ${phaseScript "v80-route-telemetry-contract.sh" evalV80Shell.coyoteTwoStage.stages.route.buildPhase} >/dev/null
+              grep -F 'reports/config_0/shell_route_physical_c0.json' \
+                ${phaseScript "v80-route-report-layout.sh" evalV80Shell.coyoteTwoStage.stages.route.buildPhase} >/dev/null
+              grep -F 'metadata/primary-tool.json' \
+                ${phaseScript "v80-image-primary-tool-contract.sh" evalV80Shell.installPhase} >/dev/null
+              grep -F 'metadata/execution.json' \
+                ${phaseScript "v80-route-execution-contract.sh" evalV80Shell.coyoteTwoStage.stages.route.installPhase} >/dev/null
+              for script in \
+                ${phaseScript "u280-app-link-evidence-install.sh" evalU280App.coyoteTwoStage.stages.link.installPhase} \
+                ${phaseScript "v80-app-link-evidence-install.sh" evalV80App.coyoteTwoStage.stages.link.installPhase}; do
+                # Link integrity reports are checked by the policy-aware helper.
+                grep -F 'app_link_integrity_c0.json' "$script" >/dev/null
+                grep -F 'check-app-link-integrity.sh' "$script" >/dev/null
+              done
+              grep -F '.shell.routedLockedCheckpointSha256 == $checkpoint' \
+                ${./nix/tools/check-app-link-integrity.sh} >/dev/null
+              grep -F 'require_pr_verify == 1' \
+                ${./nix/tools/check-app-link-integrity.sh} >/dev/null
+              grep -F '.protectedStatic.routing.identical' \
+                ${./nix/tools/check-app-link-integrity.sh} >/dev/null
+              grep -F '${builtins.unsafeDiscardStringContext (toString evalU280App.coyoteTwoStage.stages.link)}/reports/config_0/. "$build_dir/reports/config_0/"' \
+                ${phaseScript "u280-app-final-link-evidence.sh" evalU280App.buildPhase} >/dev/null
+              grep -F '${builtins.unsafeDiscardStringContext (toString evalV80App.coyoteTwoStage.stages.link)}/reports/config_0/. "$build_dir/reports/config_0/"' \
+                ${phaseScript "v80-app-final-link-evidence.sh" evalV80App.buildPhase} >/dev/null
+              touch $out
+            '';
 
         devShells.default = pkgs.mkShell {
           packages = with pkgs; [

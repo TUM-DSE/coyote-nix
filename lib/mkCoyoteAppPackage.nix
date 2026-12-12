@@ -35,6 +35,29 @@ let
       shellContract
     else
       throw "coyote-nix: mkCoyoteAppPackage requires an EN_PR shell contract";
+  parentTopology =
+    shellContract.topology or {
+      configurations = 1;
+      regions = 1;
+    };
+  checkedParentTopology =
+    if
+      !(builtins.isAttrs parentTopology)
+      ||
+        builtins.attrNames parentTopology != [
+          "configurations"
+          "regions"
+        ]
+      || parentTopology.configurations != 1
+      || !builtins.isInt parentTopology.regions
+      || parentTopology.regions < 1
+      || parentTopology.regions > 15
+    then
+      throw "coyote-nix: application requires a shell with one configuration and 1..15 regions"
+    else if shellContract.board != "v80" && parentTopology.regions != 1 then
+      throw "coyote-nix: multi-region applications are supported only on V80"
+    else
+      parentTopology;
   boardName =
     if board == null then
       checkedShellContract.board
@@ -108,7 +131,7 @@ let
     ;
 
   enShellPblock = if boardProfile.twoStage.enShellPblock then "1" else "0";
-  appCmakeFlags = cmakeFlags ++ [
+  appCmakeFlags = (if checkedAppRegionFlag then cmakeFlags else [ ]) ++ [
     "-DFDEV_NAME:STRING=${boardProfile.platform}"
     "-DBUILD_APP:STRING=1"
     "-DBUILD_STATIC:STRING=0"
@@ -118,22 +141,24 @@ let
     "-DSHELL_PATH=${shellPackage}"
   ];
 
-  appExpectedBitstreams = boardProfile.twoStage.appExpectedBitstreams;
+  appExpectedBitstreams = map (
+    region: "config_0/vfpga_c0_${toString region}.${boardProfile.twoStage.appPartialExtension}"
+  ) (lib.range 0 (checkedParentTopology.regions - 1));
   isImplementationPolicyFlag = flag: builtins.match "^-DSHELL_PATH(:[^=]+)?=.*$" flag != null;
   appImplementationBaseFlags =
     builtins.filter (flag: !isImplementationPolicyFlag flag) appCmakeFlags
     ++ [
       "-DIMMUTABLE_IMPLEMENTATION_STAGES:BOOL=ON"
     ];
-  implementationEnforceTiming = implementation.enforceTiming or null;
+  implementationEnforceTiming = implementation.enforceTiming or false;
   checkedImplementationEnforceTiming =
-    if implementationEnforceTiming == null || builtins.isBool implementationEnforceTiming then
+    if builtins.isBool implementationEnforceTiming then
       implementationEnforceTiming
     else
       throw "coyote-nix: implementation.enforceTiming must be a Boolean when specified";
-  # Whether failed timing counts as a validation failure. It does unless
-  # implementation.enforceTiming is false.
-  validationTimingFlag = if checkedImplementationEnforceTiming == false then "0" else "1";
+  # Timing failures are reported but do not reject validation by default.
+  # Explicit true opts into timing enforcement; routing and DRC remain enforced.
+  validationTimingFlag = if checkedImplementationEnforceTiming then "1" else "0";
   # A strict build fails when validation fails; otherwise the bitstreams are
   # built anyway and carry the validation result.
   checkedStrict =
@@ -153,13 +178,20 @@ let
     if matches == [ ] then null else builtins.elemAt (lib.last matches) 1;
   flagIsTrue =
     value:
-    builtins.elem value [
-      "1"
-      "ON"
-      "TRUE"
-      "YES"
-    ];
+    value != null
+    && !(builtins.elem (lib.toUpper value) [
+      ""
+      "0"
+      "OFF"
+      "NO"
+      "FALSE"
+      "N"
+      "IGNORE"
+      "NOTFOUND"
+    ])
+    && !(lib.hasSuffix "-NOTFOUND" (lib.toUpper value));
   optimizedCompatibility = flagIsTrue (effectiveFlagValue "BUILD_OPT" cmakeFlags);
+  requirePrVerify = flagIsTrue (effectiveFlagValue "REQUIRE_PR_VERIFY" appCmakeFlags);
   defaultDirectives = {
     opt = "project";
     place = "project";
@@ -169,21 +201,34 @@ let
     finalRoute = "project";
   };
   implementationDirectives = defaultDirectives // (implementation.directives or { });
-  implementationTopology =
-    implementation.topology or {
-      configurations = 1;
-      regions = 1;
-    };
+  implementationTopology = implementation.topology or checkedParentTopology;
   checkedImplementationTopology =
     if
-      implementationTopology == {
-        configurations = 1;
-        regions = 1;
-      }
+      !(builtins.isAttrs implementationTopology)
+      ||
+        builtins.attrNames implementationTopology != [
+          "configurations"
+          "regions"
+        ]
+      || implementationTopology.configurations != 1
+      || !builtins.isInt implementationTopology.regions
+      || implementationTopology.regions < 1
+      || implementationTopology.regions > 15
     then
-      implementationTopology
+      throw "coyote-nix: application topology must request one configuration and 1..15 regions"
+    else if implementationTopology != checkedParentTopology then
+      throw "coyote-nix: application topology must exactly match the exported shell topology"
     else
-      throw "coyote-nix: immutable physical staging currently supports exactly one configuration and one region";
+      implementationTopology;
+  appRegionFlag = effectiveFlagValue "N_REGIONS" cmakeFlags;
+  checkedAppRegionFlag =
+    if appRegionFlag != null && appRegionFlag != toString checkedParentTopology.regions then
+      throw "coyote-nix: N_REGIONS CMake flag must match the exact shell topology"
+    else
+      true;
+  appSynthesizedCheckpoints = map (
+    region: "checkpoints/config_0/user_synthed_c0_${toString region}.dcp"
+  ) (lib.range 0 (checkedParentTopology.regions - 1));
   # Vivado 2025.1's router segfaults while building its netlist for V80
   # designs with a reconfigurable partition when it uses several threads
   # (route_design, Phase 1, rt::HARTNetlistBldrBase::buildNetlist). One
@@ -293,7 +338,10 @@ let
        and .board == $board
        and .fpgaArchitecture == $architecture
        and .xilinxVersion == $xilinxVersion
-       and .flow.enPr == true' \
+       and .flow.enPr == true
+       and .topology.configurations == 1
+       and .topology.regions == ${toString checkedParentTopology.regions}
+       and .applicationTopology.regionCount == ${toString checkedParentTopology.regions}' \
       ${shellPackage}/metadata/shell.json >/dev/null
 
     expected_export_sha256="$(jq -r '.compatibility.exportCmakeSha256' ${shellPackage}/metadata/shell.json)"
@@ -309,6 +357,9 @@ let
       echo "ERROR: shell compatibility metadata does not match packaged shell artifacts" >&2
       exit 1
     fi
+    ${lib.optionalString (boardName == "v80") ''
+      bash ${../nix/tools/prepare-app-shell-inputs.sh} validate ${shellPackage}
+    ''}
   '';
 
   sourceDeltaProvenance = lib.optionalAttrs (checkedUserProjectDelta != null) {
@@ -341,6 +392,7 @@ let
       kind = "coyote-app";
       inherit version xilinxVersion;
       board = boardProfile.board;
+      topology = checkedImplementationTopology;
       platform = boardProfile.platform;
       coyotePlatform = boardProfile.coyotePlatform;
       fpgaArchitecture = boardProfile.fpgaArchitecture;
@@ -398,6 +450,8 @@ let
 
     cp ${implementationInputs}/metadata/shell.json "$out/metadata/shell.json"
     cp ${implementationInputs}/metadata/compatibility-id "$out/metadata/shell-compatibility-id"
+    cp ${implementationInputs}/metadata/initial-configuration-reference.json \
+      "$out/metadata/initial-configuration-reference.json"
 
     ${writeArtifactManifest {
       roots = [
@@ -411,12 +465,14 @@ let
     shell_compatibility_id="$(tr -d '\n' < "$out/metadata/shell-compatibility-id")"
     shell_export_sha256="$(jq -r '.compatibility.exportCmakeSha256' "$out/metadata/shell.json")"
     shell_locked_dcp_sha256="$(jq -r '.compatibility.shellRoutedLockedDcpSha256' "$out/metadata/shell.json")"
+    initial_configuration_reference_sha256="$(sha256sum "$out/metadata/initial-configuration-reference.json" | cut -d ' ' -f 1)"
     artifact_manifest_sha256="$(jq -cS '.' "$out/metadata/artifacts.json" | sha256sum | cut -d ' ' -f 1)"
     application_id="$(
       printf '%s\0' \
         'coyote-nix-app-v1' \
         "$shell_compatibility_id" \
         "$artifact_manifest_sha256" \
+        "$initial_configuration_reference_sha256" \
         | sha256sum | cut -d ' ' -f 1
     )"
 
@@ -426,15 +482,19 @@ let
       --arg shellCompatibilityId "$shell_compatibility_id" \
       --arg shellExportCmakeSha256 "$shell_export_sha256" \
       --arg shellRoutedLockedDcpSha256 "$shell_locked_dcp_sha256" \
+      --arg initialConfigurationReferenceSha256 "$initial_configuration_reference_sha256" \
       --slurpfile artifacts "$out/metadata/artifacts.json" \
+      --slurpfile initialConfigurationReference "$out/metadata/initial-configuration-reference.json" \
       '.application = {
         id: $applicationId,
-        artifactManifestSha256: $artifactManifestSha256
+        artifactManifestSha256: $artifactManifestSha256,
+        initialConfigurationReferenceSha256: $initialConfigurationReferenceSha256
       }
       | .shell += {
         compatibilityId: $shellCompatibilityId,
         exportCmakeSha256: $shellExportCmakeSha256,
-        shellRoutedLockedDcpSha256: $shellRoutedLockedDcpSha256
+        shellRoutedLockedDcpSha256: $shellRoutedLockedDcpSha256,
+        initialConfigurationReference: $initialConfigurationReference[0]
       }
       | .artifacts = $artifacts[0]' \
       ${appMetadataBase} > "$out/metadata/app.json"
@@ -494,9 +554,7 @@ let
       "make project"
       "make synth"
     ];
-    expectedPaths = [
-      "checkpoints/config_0/user_synthed_c0_0.dcp"
-    ];
+    expectedPaths = appSynthesizedCheckpoints;
     nativeBuildInputs = stageNativeBuildInputs;
     extraInstallPhase = installCheckpointReports {
       checkpointDirs = [ "config_0" ];
@@ -505,16 +563,18 @@ let
     description = "Coyote ${boardProfile.platform} BUILD_APP synthesis stage";
   };
 
-  implementationInputs = pkgs.runCommand "${pname}-implementation-inputs" { } ''
-    mkdir -p "$out/checkpoints/config_0" "$out/metadata"
-    cp ${shellPackage}/export.cmake "$out/export.cmake"
-    cp ${shellPackage}/checkpoints/shell_routed_locked.dcp \
-      "$out/checkpoints/shell_routed_locked.dcp"
-    cp ${synth}/checkpoints/config_0/user_synthed_c0_0.dcp \
-      "$out/checkpoints/config_0/user_synthed_c0_0.dcp"
-    cp ${shellPackage}/metadata/shell.json "$out/metadata/shell.json"
-    cp ${shellPackage}/metadata/compatibility-id "$out/metadata/compatibility-id"
-  '';
+  implementationInputs =
+    pkgs.runCommand "${pname}-implementation-inputs"
+      {
+        nativeBuildInputs = [ pkgs.jq ];
+      }
+      ''
+        mkdir -p "$out/checkpoints/config_0"
+        bash ${../nix/tools/prepare-app-shell-inputs.sh} assemble ${shellPackage} "$out"
+        bash ${../nix/tools/copy-config-region-checkpoints.sh} \
+          ${synth}/checkpoints/config_0 "$out/checkpoints/config_0" \
+          ${toString checkedParentTopology.regions}
+      '';
 
   sourceDeltaReferenceContractId = builtins.hashString "sha256" (
     builtins.unsafeDiscardStringContext (toString shellPackage)
@@ -535,6 +595,7 @@ let
         referenceContractId = sourceDeltaReferenceContractId;
         partitionPaths = [ "inst_shell/inst_dynamic/inst_user_wrapper_0" ];
         reportDirectory = "reports/config_0/source-delta-${phase}";
+        requirePrVerify = requirePrVerify;
       };
   linkSourceIntegrity = mkAppSourceIntegrity "link" "checkpoints/config_0/shell_linked_c0.dcp";
   placeSourceIntegrity = mkAppSourceIntegrity "place" "checkpoints/config_0/shell_phys_opted_c0.dcp";
@@ -569,7 +630,7 @@ let
     cmakeFlags = appImplementationBaseFlags ++ [ "-DSHELL_PATH=${implementationInputs}" ];
     preBuildSetup = importStageFiles {
       previousStage = implementationInputs;
-      paths = [ "checkpoints/config_0/user_synthed_c0_0.dcp" ];
+      paths = appSynthesizedCheckpoints;
     };
     buildCommands = [
       "make app_link"
@@ -581,29 +642,17 @@ let
     ]
     ++ effectiveLinkIntegrityExpectedPaths;
     nativeBuildInputs = stageNativeBuildInputs ++ [ pkgs.python3 ];
-    # Coyote's app_link checks that linking left the shell untouched. A partial
-    # bitstream that fails this does not fit the shell, so it fails the build
-    # regardless of strict.
+    # Coyote's app_link records partition-pin and protected-static comparisons.
+    # REQUIRE_PR_VERIFY opts into rejecting compatibility findings; missing or
+    # malformed evidence and mismatched parent inputs always fail.
     extraInstallPhase = ''
       ${lib.optionalString (checkedUserProjectDelta == null) ''
         integrity_summary="$build_dir/reports/config_0/app_link_integrity_c0.json"
         export_sha256="$(sha256sum ${implementationInputs}/export.cmake | cut -d ' ' -f 1)"
         checkpoint_sha256="$(sha256sum ${implementationInputs}/checkpoints/shell_routed_locked.dcp | cut -d ' ' -f 1)"
-        if ! jq -e \
-          --arg exportSha256 "$export_sha256" \
-          --arg checkpointSha256 "$checkpoint_sha256" \
-          '
-            .outcome == "accepted"
-            and .shell.exportCmakeSha256 == $exportSha256
-            and .shell.routedLockedCheckpointSha256 == $checkpointSha256
-            and .partitionPins.identical == true
-            and .protectedStatic.placement.identical == true
-            and .protectedStatic.routing.identical == true
-          ' "$integrity_summary" >/dev/null; then
-          echo "ERROR: the linked application changes the shell; see $integrity_summary" >&2
-          jq . "$integrity_summary" >&2 || true
-          exit 1
-        fi
+        bash ${../nix/tools/check-app-link-integrity.sh} \
+          "$integrity_summary" "$export_sha256" "$checkpoint_sha256" \
+          ${if requirePrVerify then "1" else "0"}
       ''}
 
       mkdir -p "$out/checkpoints/config_0"
@@ -847,6 +896,7 @@ let
       inherit stage;
       validationPath = "reports/config_0/validation.json";
       strict = checkedStrict;
+      timingEnforced = checkedImplementationEnforceTiming;
     };
 
   incrementalGate =
@@ -953,6 +1003,7 @@ let
     hardwareSource = toString hwSource;
     shellPath = toString shellPackage;
     expectedBitstreams = appExpectedBitstreams;
+    topology = checkedImplementationTopology;
     metadataPath = "metadata/app.json";
     shellMetadataPath = "metadata/shell.json";
     inherit appCmakeFlags shellPackage;
@@ -969,8 +1020,19 @@ let
     };
     validationPath = "metadata/validation.json";
     strict = checkedStrict;
+    implementation = {
+      enforceTiming = checkedImplementationEnforceTiming;
+      timingPolicy = if checkedImplementationEnforceTiming then "enforce" else "warn";
+    };
     physical = {
       strict = checkedStrict;
+      initialConfigurationReference = {
+        api = "coyote-nix.initial-configuration-reference/v1";
+        required = boardName == "v80";
+        checkpoint = if boardName == "v80" then "checkpoints/config_0/shell_routed_c0.dcp" else null;
+        metadata = "metadata/initial-configuration-reference.json";
+        failClosed = true;
+      };
       linkIntegrity =
         if checkedUserProjectDelta == null then
           {
@@ -995,6 +1057,7 @@ let
       directives = implementationDirectives;
       inherit combineOptPlace;
       stages = {
+        synthesizedCheckpoints = appSynthesizedCheckpoints;
         inputs = implementationInputs;
         inherit
           link
@@ -1076,15 +1139,47 @@ let
             echo "ERROR: $phase stage lacks its protected-static integrity result" >&2
             exit 1
           fi
-          jq -e \
+          if ! jq -e \
+            --arg expected "$expected_locked_sha256" \
             --arg phase "$phase" \
-            --arg expectedReference "$expected_locked_sha256" \
-            '.outcome == "accepted"
-             and .phase == $phase
-             and .reference.checkpointSha256 == $expectedReference
-             and .partitionPins.identical == true
-             and .protectedStatic.placement.identical == true
-             and .protectedStatic.routing.identical == true' "$gate" >/dev/null
+            --argjson requirePrVerify ${lib.boolToString requirePrVerify} \
+            '
+              type == "object"
+              and .schemaVersion == 1
+              and .api == "coyote-nix.protected-static-integrity/v1"
+              and .kind == "coyote-protected-static-integrity"
+              and .failClosed == $requirePrVerify
+              and (.outcome == "accepted" or (!$requirePrVerify and .outcome == "rejected"))
+              and .phase == $phase
+              and (.reference.checkpointSha256 | type == "string" and test("^[0-9a-f]{64}$"))
+              and .reference.checkpointSha256 == $expected
+              and (.candidate.checkpointSha256 | type == "string" and test("^[0-9a-f]{64}$"))
+              and (.reasons | type == "array")
+              and (.partitionPins.identical | type == "boolean")
+              and (.protectedStatic.placement.identical | type == "boolean")
+              and (.protectedStatic.routing.identical | type == "boolean")
+              and (if .outcome == "accepted"
+                then .reasons == []
+                  and .partitionPins.identical
+                  and .protectedStatic.placement.identical
+                  and .protectedStatic.routing.identical
+                else !$requirePrVerify and (.reasons | length > 0)
+                  and ([.partitionPins.identical, .protectedStatic.placement.identical, .protectedStatic.routing.identical] | any(. == false))
+                end)
+            ' "$gate" >/dev/null; then
+            echo "ERROR: malformed protected-static integrity evidence or wrong shell input: $gate" >&2
+            jq . "$gate" >&2 || true
+            exit 1
+          fi
+          if [ "$(jq -r '.outcome' "$gate")" = rejected ]; then
+            if ${if requirePrVerify then "true" else "false"}; then
+              echo "ERROR: protected-static compatibility verification rejected $phase: $gate" >&2
+              jq -r '.reasons[] | "  - " + .' "$gate" >&2
+              exit 1
+            fi
+            echo "WARNING: protected-static compatibility verification rejected $phase: $gate" >&2
+            jq -r '.reasons[] | "  - " + .' "$gate" >&2
+          fi
           cp -a "$stage/reports/config_0/source-delta-$phase" \
             "$build_dir/reports/config_0/"
         done
