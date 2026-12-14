@@ -3,6 +3,7 @@
   pkgs,
   board,
   regions,
+  staticFloorplanStrategy ? "default",
   name ? "coyote-region-layout",
 }:
 let
@@ -17,6 +18,7 @@ let
     "URAM288"
     "URAM_CAS_DLY"
     "BUFGCE_DIV"
+    "CLOCKREGION"
   ];
   parseRange =
     value:
@@ -60,11 +62,26 @@ let
         !(builtins.elem key [
           "ranges"
           "clockRanges"
+          "clockRegionRanges"
           "nocHighIds"
         ])
       ) (builtins.attrNames region);
       ranges = map parseRange (region.ranges or [ ]);
       clocks = map parseRange (region.clockRanges or [ ]);
+      clockRegionRanges = map parseRange (region.clockRegionRanges or [ ]);
+      clockRegionSlrs = lib.unique (
+        map (
+          range:
+          if range.y0 <= 4 then
+            0
+          else if range.y0 <= 7 then
+            1
+          else if range.y0 <= 11 then
+            2
+          else
+            null
+        ) clockRegionRanges
+      );
       ids = region.nocHighIds or null;
       checkedIds =
         if ids == null then
@@ -94,19 +111,42 @@ let
     else if unknown != [ ] then
       fail "unknown region fields: ${lib.concatStringsSep ", " unknown}"
     else if
-      !builtins.isList (region.ranges or null) || !builtins.isList (region.clockRanges or [ ])
+      !builtins.isList (region.ranges or null)
+      || !builtins.isList (region.clockRanges or [ ])
+      || !builtins.isList (region.clockRegionRanges or [ ])
     then
       fail "region ranges must be lists"
     else if ranges == [ ] || !(builtins.any (range: range.resource == "SLICE") ranges) then
       fail "region ${toString index} requires a SLICE envelope"
     else if
-      builtins.any (range: range.resource == "BUFGCE_DIV") ranges
-      || builtins.any (range: range.resource != "BUFGCE_DIV") clocks
+      builtins.any (range: range.resource == "BUFGCE_DIV" || range.resource == "CLOCKREGION") ranges
     then
+      fail "divider reservations and clock-region envelopes belong in their dedicated fields"
+    else if builtins.any (range: range.resource != "BUFGCE_DIV") clocks then
       fail "divider reservations belong only in clockRanges"
+    else if builtins.any (range: range.resource != "CLOCKREGION") clockRegionRanges then
+      fail "clockRegionRanges must contain only CLOCKREGION rectangles"
+    else if
+      builtins.any (
+        range:
+        range.y1 > 11
+        || range.y0 > 11
+        || range.y0 <= 4 && range.y1 > 4
+        || range.y0 <= 7 && range.y1 > 7
+        || range.y0 <= 11 && range.y1 > 11
+      ) clockRegionRanges
+    then
+      fail "clock-region envelopes must remain within one V80 SLR row band (0..4, 5..7, or 8..11)"
+    else if builtins.length clockRegionSlrs > 1 then
+      fail "all clockRegionRanges for a region must remain within one SLR"
     else
       {
-        inherit index ranges clocks;
+        inherit
+          index
+          ranges
+          clocks
+          clockRegionRanges
+          ;
         nocHighIds = checkedIds;
       }
   ) regions;
@@ -116,9 +156,9 @@ let
   regionPairs = pairs indexed;
   rangeConflicts = builtins.any (
     pair:
-    builtins.any (a: builtins.any (b: overlaps a b) (pair.b.ranges ++ pair.b.clocks)) (
-      pair.a.ranges ++ pair.a.clocks
-    )
+    builtins.any (
+      a: builtins.any (b: overlaps a b) (pair.b.ranges ++ pair.b.clocks ++ pair.b.clockRegionRanges)
+    ) (pair.a.ranges ++ pair.a.clocks ++ pair.a.clockRegionRanges)
   ) regionPairs;
   idConflicts = builtins.any (
     pair:
@@ -127,13 +167,23 @@ let
     && pair.a.nocHighIds.min <= pair.b.nocHighIds.max
     && pair.b.nocHighIds.min <= pair.a.nocHighIds.max
   ) regionPairs;
+  checkedStaticFloorplanStrategy =
+    if
+      builtins.elem staticFloorplanStrategy [
+        "default"
+        "slr0-only"
+      ]
+    then
+      staticFloorplanStrategy
+    else
+      fail "staticFloorplanStrategy must be default or slr0-only";
   checked =
     if board != "v80" then
       fail "only V80 layouts are supported"
     else if !builtins.isList regions || regions == [ ] || builtins.length regions > 15 then
       fail "V80 requires between 1 and 15 application regions"
     else if rangeConflicts then
-      fail "application region site rectangles overlap"
+      fail "application region site or clock-region rectangles overlap"
     else if idConflicts then
       fail "application region NoC high-ID namespaces overlap"
     else
@@ -149,7 +199,9 @@ let
     ''
       create_pblock ${pblock}
       add_cells_to_pblock [get_pblocks ${pblock}] [get_cells ${cell}]
-      resize_pblock [get_pblocks ${pblock}] -add {${rangeText (region.ranges ++ region.clocks)}}
+      resize_pblock [get_pblocks ${pblock}] -add {${
+        rangeText (region.ranges ++ region.clocks ++ region.clockRegionRanges)
+      }}
       set_property SNAPPING_MODE ON [get_pblocks ${pblock}]
       set_property IS_SOFT FALSE [get_pblocks ${pblock}]
     ''
@@ -172,11 +224,13 @@ let
   description = {
     schemaVersion = 1;
     inherit board topology;
-    coordinateSystem = "xilinx-site-rectangles";
+    coordinateSystem = "xilinx-site-and-clock-region-rectangles";
+    staticFloorplanStrategy = checkedStaticFloorplanStrategy;
     regions = map (region: {
       region = region.index;
       ranges = map (range: range.value) region.ranges;
       clockRanges = map (range: range.value) region.clocks;
+      clockRegionRanges = map (range: range.value) region.clockRegionRanges;
       inherit (region) nocHighIds;
     }) checked;
   };
@@ -194,5 +248,8 @@ builtins.deepSeq checked {
     "-DN_REGIONS:STRING=${toString topology.regions}"
     "-DFPLAN_PATH:FILEPATH=${floorplan}"
     "-DVALIDATE_REGION_LAYOUT:BOOL=ON"
+  ]
+  ++ lib.optionals (checkedStaticFloorplanStrategy != "default") [
+    "-DV80_STATIC_FLOORPLAN_STRATEGY:STRING=${checkedStaticFloorplanStrategy}"
   ];
 }

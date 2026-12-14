@@ -9,10 +9,11 @@ application families, size classes, or resource-to-location heuristics.
 layout = coyote-nix.lib.mkCoyoteRegionLayout {
   inherit pkgs;
   board = "v80";
+  staticFloorplanStrategy = "slr0-only"; # optional; default preserves Coyote's existing V80 shell floorplan
   regions = [
     {
-      ranges = [ "SLICE_X84Y620:SLICE_X123Y715" ];
-      clockRanges = [ "BUFGCE_DIV_X2Y0:BUFGCE_DIV_X2Y3" ];
+      ranges = [ "SLICE_X28Y428:SLICE_X67Y619" ];
+      clockRegionRanges = [ "CLOCKREGION_X0Y6:CLOCKREGION_X1Y7" ];
       nocHighIds = { min = 6; max = 7; };
     }
     # Further independently sized physical regions, with disjoint resources.
@@ -32,17 +33,29 @@ in caller provenance. Your CMake project must honor the supplied `N_REGIONS`
 and `FPLAN_PATH` and register one application per region. The generated flags
 also enable `VALIDATE_REGION_LAYOUT` for native linked-device reports and
 warnings; strict layout failure is opt-in.
-Its default can
-remain the existing one-region layout when these flags are absent. An
-application configuration supplies all regions against the shell's exact
-locked checkpoint; this API does not provide relocation or target-only
+
+Its default can remain the existing one-region layout when these flags are
+absent. An application configuration supplies all regions against the shell's
+exact locked checkpoint; this API does not provide relocation or target-only
 replacement against independently chosen sibling images.
 
+For multi-slot V80 shells, `staticFloorplanStrategy = "slr0-only"` adds the
+Coyote `V80_STATIC_FLOORPLAN_STRATEGY` flag. It selects a separate SLR0 shell
+pblock while leaving the default V80 floorplan unchanged. The option is
+experimental: regenerate the V80 static/shell implementation for the selected
+strategy and validate the integrated design's pblock, DFX DRC, placement and
+routing with Vivado before relying on the freed SLR area. It is not a capacity
+or timing guarantee.
+
 `layout.floorplan` is the generated XDC and `layout.manifest` is its JSON
-physical-description companion. `ranges` describes the primary fabric;
-optional `clockRanges` reserves divider sites in the parent RP and creates a
-primary-fabric child pblock, without assigning clock primitives to that child.
-Optional `nocHighIds` is an inclusive namespace reservation, not bandwidth.
+physical-description companion. `ranges` declares the resource envelope.
+Optional `clockRegionRanges` adds full V80 clock-region rectangles to the parent
+RP, including their PU and NoC sites; every rectangle and all rectangles for a
+region must remain within one SLR. This is useful when site-only ranges omit the
+NoC taps paired with a mesh slot. Optional `clockRanges` reserves divider sites
+in the parent RP and creates a primary-fabric child pblock, without assigning
+clock primitives to that child. Optional `nocHighIds` is an inclusive namespace
+reservation, not bandwidth.
 
 Evaluation rejects unsupported boards/counts/resources, malformed or reversed
 rectangles, unknown fields, inter-region overlap in the same site coordinate
