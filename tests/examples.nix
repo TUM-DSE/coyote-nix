@@ -44,6 +44,7 @@ let
     v80 = [
       "amc_ping"
       "app_reconfiguration"
+      "apu_linux"
       "dcmac"
       "gpu_p2p"
       "hello_world"
