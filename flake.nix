@@ -1316,6 +1316,33 @@
           in
           {
             inherit examples;
+            # The V80 A72 (APU) Linux boot chain and the PDI that starts it:
+            #   nix build .#v80Apu.linux       Image, Linux DTB, initramfs
+            #   nix build .#v80Apu.bootImage   example 14 + APU PDI (Vivado build)
+            #   nix run .#v80Apu.bootTool      push Linux over PCIe and boot it
+            #   nix build .#v80Apu.qemu.bootTest   the same against QEMU's Versal model
+            v80Apu =
+              let
+                software = coyoteNixLib.mkCoyoteV80ApuSoftware {
+                  inherit pkgs;
+                  coyoteRoot = coyote;
+                };
+              in
+              software
+              // {
+                qemu = coyoteNixLib.mkCoyoteV80ApuQemu { inherit pkgs software; };
+                bootImage = coyoteNixLib.mkCoyoteV80ApuBootImage {
+                  inherit pkgs software;
+                  tools = coyoteNixLib.mkTools {
+                    inherit pkgs;
+                    coyoteRoot = coyote;
+                    inherit (exampleSite) xilinxShareRoot;
+                    extraRuntimeInputs = pkgs.lib.optional (exampleSite ? xilinxShell) exampleSite.xilinxShell;
+                  };
+                  hw = examples.v80.apu_linux.hw;
+                  inherit (exampleSite.boards.v80) xilinxVersion;
+                };
+              };
             # What test-examples builds: <board>/<example>/<piece> for each
             # example's sw, shell, app or hw.
             exampleTests = {
