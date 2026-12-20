@@ -118,6 +118,38 @@ in
     optimize = true;
     monolithic = true;
   };
+  # Example 14 with the V80's A72 (APU) enabled: the static layer gains the
+  # APU's NoC path to DDR4, the APU IPI for TF-A and the 64 MB host window onto
+  # DDR, and the PDI starts a bare-metal A72 first-light image. The base PDI and
+  # firmware are kept so mkCoyoteV80ApuBootImage can recombine the PDI with
+  # TF-A, U-Boot and the device tree.
+  apu_linux = {
+    directory = "14_amc_ping";
+    boards = [ "v80" ];
+    services.hostStreams = 1;
+    optimize = true;
+    monolithic = true;
+    hwPatch.v80 = ''
+      sed -i 's|^set(EN_V80_R5_PROVIDER 1)$|&\nset(EN_APU 1)|' CMakeLists.txt
+      grep -qx 'set(EN_APU 1)' CMakeLists.txt
+    '';
+    boardOptions.v80.finalArtifacts = [
+      "cyt_top.pdi"
+      "cyt_top.ltx"
+      "cyt_top.bif"
+      "cyt_top_base.pdi"
+      "cyt_top_combine.bif"
+      "static_files/r5_provider.elf"
+      "static_files/apu.elf"
+      "gen_files/cpm_data.cdo"
+      "gen_files/cpm_pre_data.cdo"
+      "gen_files/cpm_post_data.cdo"
+      "gen_files/cpm_win_data.cdo"
+      "gen_files/fpd_data.cdo"
+      "gen_files/lpd_data.cdo"
+      "gen_files/pmc_data.cdo"
+    ];
+  };
   # Raw Ethernet through the V80's DCMAC; running it needs a peer on QSFP.
   dcmac = {
     directory = "15_dcmac";

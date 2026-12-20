@@ -617,7 +617,7 @@ rec {
     }}
     mkdir -p "$out/bitstreams"
     ${lib.concatMapStringsSep "\n" (artifact: ''
-      install -m0644 "$build_dir/bitstreams/${artifact}" "$out/bitstreams/${artifact}"
+      install -D -m0644 "$build_dir/bitstreams/${artifact}" "$out/bitstreams/${artifact}"
     '') artifacts}
   '';
 
