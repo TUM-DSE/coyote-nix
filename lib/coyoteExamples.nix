@@ -7,6 +7,11 @@
 # CMakeLists.txt. optimize mirrors the example's BUILD_OPT.
 #
 # Examples without hardware run against other examples' bitstreams.
+#
+# hwPatch.<board> is a shell snippet run in a copy of the example's hw
+# directory. hwOverlay is a directory copied over the example's hw/src (the
+# vFPGA body, vfpga_top.svh with hdl/ and init_ip.tcl), for building the
+# example's static and shell with another application.
 let
   bothBoards = [
     "u280"

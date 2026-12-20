@@ -116,6 +116,18 @@ let
     lib.attrValues (removeAttrs u280 [ "shells" ])
   );
   sniffer = u280.packet_sniffer.shell;
+
+  # The A72 example with another vFPGA body.
+  apuVfpga = pkgs.runCommand "apu-vfpga-fixture" { } ''
+    mkdir -p "$out/hdl"
+    echo '// fixture vFPGA body' > "$out/vfpga_top.svh"
+    echo 'module fixture_module; endmodule' > "$out/hdl/fixture_module.sv"
+  '';
+  apuApplication = coyoteNixLib.mkCoyoteV80ApuApplication {
+    inherit pkgs site;
+    name = "apu_fixture";
+    vfpgaSource = apuVfpga;
+  };
 in
 assert names "u280" == expected.u280;
 assert names "v80" == expected.v80;
@@ -137,6 +149,14 @@ assert
 assert !(u280.reconfigure_shell ? app);
 assert u280.multitenancy ? hw && !(u280.multitenancy ? shell);
 assert v80.app_reconfiguration ? hw && !(v80.app_reconfiguration ? shell);
+assert apuApplication.hw.drvPath != v80.apu_linux.hw.drvPath;
+assert lib.isDerivation apuApplication.bootImage;
+assert fails
+  (coyoteNixLib.mkCoyoteV80ApuApplication {
+    inherit pkgs site;
+    name = "not-a-name";
+    vfpgaSource = apuVfpga;
+  }).hw;
 # Site validation.
 assert rejectedSite { boards = { }; };
 assert rejectedSiteBoard {
@@ -203,6 +223,14 @@ pkgs.runCommand "coyote-nix-examples"
     grep -q 'filter_config.tie_off_m' "$placeholder"
     grep -q 'rq_wr.tie_off_s' "$placeholder"
     ! grep -q 'gen_host_loopback' "$placeholder"
+
+    # The A72 application: example 14 with the A72 enabled, its vFPGA body
+    # replaced and its own hdl/ kept.
+    apu=${apuApplication.hwSource}
+    grep -qx 'set(EN_APU 1)' "$apu/CMakeLists.txt"
+    grep -q 'fixture vFPGA body' "$apu/src/vfpga_top.svh"
+    test -f "$apu/src/hdl/fixture_module.sv"
+    test -f "$apu/src/hdl/coprocessor_slave.sv"
 
     touch "$out"
   ''

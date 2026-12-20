@@ -90,6 +90,7 @@
         # site.
         mkCoyoteShell = withSiteDefaults baseLib.mkCoyoteShell;
         mkCoyoteExamples = withSiteDefaults baseLib.mkCoyoteExamples;
+        mkCoyoteV80ApuApplication = withSiteDefaults baseLib.mkCoyoteV80ApuApplication;
         defaultCoyote = coyote;
         defaultCoyoteRevision = coyote.rev;
         defaultDriverSource = coyoteDriver;
@@ -1321,24 +1322,36 @@
             #   nix build .#v80Apu.bootImage   example 14 + APU PDI (Vivado build)
             #   nix run .#v80Apu.bootTool      push Linux over PCIe and boot it
             #   nix build .#v80Apu.qemu.bootTest   the same against QEMU's Versal model
+            #   v80Apu.mkApplication { name = "my_app"; vfpgaSource = ./vfpga; }
+            #     example 14 + A72 with another vFPGA body: { hw, bootImage, software }
             v80Apu =
               let
                 software = coyoteNixLib.mkCoyoteV80ApuSoftware {
                   inherit pkgs;
                   coyoteRoot = coyote;
                 };
+                bootImageTools = coyoteNixLib.mkTools {
+                  inherit pkgs;
+                  coyoteRoot = coyote;
+                  inherit (exampleSite) xilinxShareRoot;
+                  extraRuntimeInputs = pkgs.lib.optional (exampleSite ? xilinxShell) exampleSite.xilinxShell;
+                };
               in
               software
               // {
                 qemu = coyoteNixLib.mkCoyoteV80ApuQemu { inherit pkgs software; };
+                mkApplication =
+                  args:
+                  coyoteNixLib.mkCoyoteV80ApuApplication (
+                    {
+                      inherit pkgs software bootImageTools;
+                      site = exampleSite;
+                    }
+                    // args
+                  );
                 bootImage = coyoteNixLib.mkCoyoteV80ApuBootImage {
                   inherit pkgs software;
-                  tools = coyoteNixLib.mkTools {
-                    inherit pkgs;
-                    coyoteRoot = coyote;
-                    inherit (exampleSite) xilinxShareRoot;
-                    extraRuntimeInputs = pkgs.lib.optional (exampleSite ? xilinxShell) exampleSite.xilinxShell;
-                  };
+                  tools = bootImageTools;
                   hw = examples.v80.apu_linux.hw;
                   xilinxShell = exampleSite.xilinxShell or null;
                   inherit (exampleSite.boards.v80) xilinxVersion;

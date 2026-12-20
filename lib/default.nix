@@ -17,6 +17,7 @@
   mkCoyoteV80ApuSoftware = import ./mkCoyoteV80ApuSoftware.nix;
   mkCoyoteV80ApuBootImage = import ./mkCoyoteV80ApuBootImage.nix;
   mkCoyoteV80ApuQemu = import ./mkCoyoteV80ApuQemu.nix;
+  mkCoyoteV80ApuApplication = import ./mkCoyoteV80ApuApplication.nix;
   mkCoyoteShell = import ./mkCoyoteShell.nix;
   mkCoyoteApp = import ./mkCoyoteApp.nix;
   mkCoyoteExamples = import ./mkCoyoteExamples.nix;
