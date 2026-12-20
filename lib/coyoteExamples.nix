@@ -120,7 +120,8 @@ in
   };
   # Example 14 with the V80's A72 (APU) enabled: the static layer gains the
   # APU's NoC path to DDR4, the APU IPI for TF-A and the 64 MB host window onto
-  # DDR, and the PDI starts a bare-metal A72 first-light image. The base PDI and
+  # DDR, and the PDI starts a bare-metal A72 first-light image. The static
+  # clock stays at the shipped V80 static's 333 MHz. The base PDI and
   # firmware are kept so mkCoyoteV80ApuBootImage can recombine the PDI with
   # TF-A, U-Boot and the device tree.
   apu_linux = {
@@ -130,8 +131,9 @@ in
     optimize = true;
     monolithic = true;
     hwPatch.v80 = ''
-      sed -i 's|^set(EN_V80_R5_PROVIDER 1)$|&\nset(EN_APU 1)|' CMakeLists.txt
+      sed -i 's|^set(EN_V80_R5_PROVIDER 1)$|&\nset(EN_APU 1)\nset(SCLK_F 333)|' CMakeLists.txt
       grep -qx 'set(EN_APU 1)' CMakeLists.txt
+      grep -qx 'set(SCLK_F 333)' CMakeLists.txt
     '';
     boardOptions.v80.finalArtifacts = [
       "cyt_top.pdi"
