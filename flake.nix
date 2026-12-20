@@ -1340,6 +1340,7 @@
                     extraRuntimeInputs = pkgs.lib.optional (exampleSite ? xilinxShell) exampleSite.xilinxShell;
                   };
                   hw = examples.v80.apu_linux.hw;
+                  xilinxShell = exampleSite.xilinxShell or null;
                   inherit (exampleSite.boards.v80) xilinxVersion;
                 };
               };

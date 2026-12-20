@@ -11,6 +11,8 @@
   hw,
   software,
   xilinxVersion,
+  # FHS shell the Xilinx tool wrappers run bootgen in (site.xilinxShell).
+  xilinxShell ? null,
   r5Elf ? "bitstreams/static_files/r5_provider.elf",
   pname ? "coyote-v80-apu-boot-image",
   version ? "0.1.0",
@@ -31,6 +33,8 @@ pkgs.stdenvNoCC.mkDerivation {
   dontFixup = true;
   nativeBuildInputs = [ tools.bootgen ];
   COYOTE_NIX_XILINX_VERSION = xilinxVersion;
+  ${if xilinxShell != null then "COYOTE_NIX_XILINX_SHELL" else null} =
+    if xilinxShell != null then "${xilinxShell}/bin/xilinx-shell" else null;
 
   buildPhase = ''
     runHook preBuild
