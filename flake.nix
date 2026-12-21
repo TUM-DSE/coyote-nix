@@ -16,7 +16,7 @@
     };
     # Network-service consumers supply the private network submodule separately.
     coyote = {
-      url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
+      url = "github:TUM-DSE/coyote/81d0c8478ea63e71c8df83c74224977132fc499b";
       flake = false;
     };
     # The site whose Xilinx installation and boards the examples are built
@@ -90,6 +90,7 @@
         # site.
         mkCoyoteShell = withSiteDefaults baseLib.mkCoyoteShell;
         mkCoyoteExamples = withSiteDefaults baseLib.mkCoyoteExamples;
+        mkCoyoteV80ApuApplication = withSiteDefaults baseLib.mkCoyoteV80ApuApplication;
         defaultCoyote = coyote;
         defaultCoyoteRevision = coyote.rev;
         defaultDriverSource = coyoteDriver;
@@ -1316,6 +1317,46 @@
           in
           {
             inherit examples;
+            # The V80 A72 (APU) Linux boot chain and the PDI that starts it:
+            #   nix build .#v80Apu.linux       Image, Linux DTB, initramfs
+            #   nix build .#v80Apu.bootImage   example 14 + APU PDI (Vivado build)
+            #   nix run .#v80Apu.bootTool      push Linux over PCIe and boot it
+            #   nix build .#v80Apu.qemu.bootTest   the same against QEMU's Versal model
+            #   v80Apu.mkApplication { name = "my_app"; vfpgaSource = ./vfpga; }
+            #     example 14 + A72 with another vFPGA body: { hw, bootImage, software }
+            v80Apu =
+              let
+                software = coyoteNixLib.mkCoyoteV80ApuSoftware {
+                  inherit pkgs;
+                  coyoteRoot = coyote;
+                };
+                bootImageTools = coyoteNixLib.mkTools {
+                  inherit pkgs;
+                  coyoteRoot = coyote;
+                  inherit (exampleSite) xilinxShareRoot;
+                  extraRuntimeInputs = pkgs.lib.optional (exampleSite ? xilinxShell) exampleSite.xilinxShell;
+                };
+              in
+              software
+              // {
+                qemu = coyoteNixLib.mkCoyoteV80ApuQemu { inherit pkgs software; };
+                mkApplication =
+                  args:
+                  coyoteNixLib.mkCoyoteV80ApuApplication (
+                    {
+                      inherit pkgs software bootImageTools;
+                      site = exampleSite;
+                    }
+                    // args
+                  );
+                bootImage = coyoteNixLib.mkCoyoteV80ApuBootImage {
+                  inherit pkgs software;
+                  tools = bootImageTools;
+                  hw = examples.v80.apu_linux.hw;
+                  xilinxShell = exampleSite.xilinxShell or null;
+                  inherit (exampleSite.boards.v80) xilinxVersion;
+                };
+              };
             # What test-examples builds: <board>/<example>/<piece> for each
             # example's sw, shell, app or hw.
             exampleTests = {

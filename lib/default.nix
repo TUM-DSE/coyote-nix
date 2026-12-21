@@ -14,6 +14,10 @@
   mkCoyoteSourceChecks = import ./mkCoyoteSourceChecks.nix;
   mkCoyoteR5FirmwarePackage = import ./mkCoyoteR5FirmwarePackage.nix;
   mkCoyoteR5BootPackage = import ./mkCoyoteR5BootPackage.nix;
+  mkCoyoteV80ApuSoftware = import ./mkCoyoteV80ApuSoftware.nix;
+  mkCoyoteV80ApuBootImage = import ./mkCoyoteV80ApuBootImage.nix;
+  mkCoyoteV80ApuQemu = import ./mkCoyoteV80ApuQemu.nix;
+  mkCoyoteV80ApuApplication = import ./mkCoyoteV80ApuApplication.nix;
   mkCoyoteShell = import ./mkCoyoteShell.nix;
   mkCoyoteApp = import ./mkCoyoteApp.nix;
   mkCoyoteExamples = import ./mkCoyoteExamples.nix;

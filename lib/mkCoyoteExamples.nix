@@ -22,6 +22,9 @@
   site,
   # Restrict to these example names; null builds all of them.
   examples ? null,
+  # Further examples in coyoteExamples.nix's shape, for example a Coyote
+  # example built with another vFPGA body (see hwOverlay there).
+  extraExamples ? { },
   amdGpuTargets ? [ "gfx90a" ],
   # Fail hardware builds whose validation fails, instead of building
   # bitstreams that record the failure in metadata/validation.json.
@@ -32,7 +35,7 @@ let
   inherit (pkgs) lib;
 
   boardProfiles = import ./coyoteBoardProfiles.nix;
-  allExamples = import ./coyoteExamples.nix;
+  allExamples = import ./coyoteExamples.nix // extraExamples;
   serviceLib = import ./coyoteShellServices.nix { inherit lib; };
 
   fail = message: throw "coyote-nix: mkCoyoteExamples: ${message}";
@@ -147,9 +150,15 @@ let
     }:
     let
       patch = example.hwPatch.${board} or null;
+      overlay = example.hwOverlay or null;
       relative = "examples/${example.directory}/hw";
+      overlayScript = lib.optionalString (overlay != null) ''
+
+        cp -r ${overlay}/. src/
+        chmod -R u+w src
+      '';
     in
-    if patch == null then
+    if patch == null && overlay == null then
       "${coyoteRoot}/${relative}"
     else
       let
@@ -163,7 +172,7 @@ let
           cp -r ${coyoteRoot}/${relative} "$out/${relative}"
           chmod -R u+w "$out/${relative}"
           cd "$out/${relative}"
-          ${patch}
+          ${lib.optionalString (patch != null) patch}${overlayScript}
         '';
       in
       "${tree}/${relative}";
@@ -293,13 +302,19 @@ let
       stageName = pname: if pname == prefix then "final" else lib.removePrefix "${prefix}-" pname;
       stages = lib.mapAttrs' (pname: lib.nameValuePair (stageName pname)) boardPackages;
       hw = stages.final;
+      hwSource = mkHwSource { inherit name example board; };
       checked = checkServices board name example;
       drvName = "coyote-example-${name}-${board}";
     in
     builtins.seq checked pkgs.runCommand drvName
       {
         passthru = {
-          inherit sw hw stages;
+          inherit
+            sw
+            hw
+            hwSource
+            stages
+            ;
         };
         meta = {
           description = "Coyote example ${example.directory} for ${board}, built in one piece";
