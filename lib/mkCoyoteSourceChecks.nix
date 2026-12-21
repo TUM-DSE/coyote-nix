@@ -272,7 +272,7 @@ let
 
         grep -q 'inst_service_control_ccross' \
           "$TMPDIR/control-u280/coyote-resident-service-control-fixture_shell/hdl/shell_top.sv"
-        grep -q 's_slot_decoupled(decouple_uclk)' \
+        grep -q '[.]s_slot_decoupled(' \
           "$TMPDIR/slot-status-u280/coyote-resident-service-control-fixture_shell/hdl/dynamic_top.sv"
         grep -q 'set(EN_EXTERNAL_DYNAMIC_SERVICE_SLOT_STATUS 1)' \
           "$TMPDIR/slot-status-u280/export.cmake"

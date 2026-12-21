@@ -16,7 +16,7 @@
     };
     # Network-service consumers supply the private network submodule separately.
     coyote = {
-      url = "github:TUM-DSE/coyote/81d0c8478ea63e71c8df83c74224977132fc499b";
+      url = "github:TUM-DSE/coyote/cff34479c6691d26175aa4de39a091cb1969a1d0";
       flake = false;
     };
     # The site whose Xilinx installation and boards the examples are built
@@ -438,6 +438,21 @@
           pname = "example-v80-multi-region-shell";
           board = "v80";
           xilinxVersion = "site-selected-v80-build-version";
+          implementation.topology = {
+            configurations = 1;
+            regions = 3;
+          };
+        };
+        evalV80MultiRegionApuShell = coyoteNixLib.mkCoyoteShellPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-multi-region-apu-shell";
+          board = "v80";
+          xilinxVersion = "site-selected-v80-build-version";
+          cmakeFlags = [ "-DEN_APU:STRING=1" ];
           implementation.topology = {
             configurations = 1;
             regions = 3;
@@ -1324,6 +1339,8 @@
             #   nix build .#v80Apu.qemu.bootTest   the same against QEMU's Versal model
             #   v80Apu.mkApplication { name = "my_app"; vfpgaSource = ./vfpga; }
             #     example 14 + A72 with another vFPGA body: { hw, bootImage, software }
+            #   v80Apu.mkShellBootImage { shell = <EN_APU=1 region shell>; }
+            #     a reconfigurable-region shell's full image with the A72 boot chain
             v80Apu =
               let
                 software = coyoteNixLib.mkCoyoteV80ApuSoftware {
@@ -1356,6 +1373,23 @@
                   xilinxShell = exampleSite.xilinxShell or null;
                   inherit (exampleSite.boards.v80) xilinxVersion;
                 };
+                # A shell built with EN_APU=1 and application reconfiguration
+                # re-implements the A72 static inside the shell; its bitgen
+                # leaves the same base PDI as a static build. Such shells carry
+                # no R5 image unless they enable one.
+                mkShellBootImage =
+                  {
+                    shell,
+                    r5Elf ? null,
+                    pname ? "${shell.pname or "coyote-v80-shell"}-a72-boot-image",
+                  }:
+                  coyoteNixLib.mkCoyoteV80ApuBootImage {
+                    inherit pkgs software r5Elf pname;
+                    tools = bootImageTools;
+                    hw = shell;
+                    xilinxShell = exampleSite.xilinxShell or null;
+                    inherit (exampleSite.boards.v80) xilinxVersion;
+                  };
               };
             # What test-examples builds: <board>/<example>/<piece> for each
             # example's sw, shell, app or hw.
@@ -1997,6 +2031,10 @@
             };
           assert builtins.elem "-DN_REGIONS:STRING=3" evalV80MultiRegionShell.coyoteTwoStage.shellCmakeFlags;
           assert evalV80MultiRegionShell.coyoteTwoStage.stages.staticSynth != null;
+          # The A72 lives in the static, so a region shell's generated static
+          # must be synthesized with it.
+          assert builtins.elem "-DEN_APU:STRING=1"
+            evalV80MultiRegionApuShell.coyoteTwoStage.stages.staticSynthCmakeFlags;
           assert evalV80MultiRegionExternalStaticShell.coyoteTwoStage.stages.staticSynth == null;
           assert evalV80Shell.coyoteTwoStage.stages.staticSynth == null;
           assert evalV80MultiRegionShell.coyoteTwoStage.shellClockFrequencyMHz == "333";
