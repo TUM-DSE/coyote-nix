@@ -16,7 +16,7 @@
     };
     # Network-service consumers supply the private network submodule separately.
     coyote = {
-      url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
+      url = "github:TUM-DSE/coyote/81d0c8478ea63e71c8df83c74224977132fc499b";
       flake = false;
     };
     # The site whose Xilinx installation and boards the examples are built
