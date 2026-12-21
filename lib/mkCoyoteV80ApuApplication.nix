@@ -47,6 +47,12 @@ let
     examples = [ name ];
     extraExamples.${name} = base // {
       hwOverlay = vfpgaSource;
+      # The image is built from the routed design; the application does not
+      # publish a reusable static, so it skips the locked static checkpoint.
+      hwPatch.v80 = base.hwPatch.v80 + ''
+        sed -i 's|^set(EN_APU 1)$|&\nset(STATIC_LOCK 0)|' CMakeLists.txt
+        grep -qx 'set(STATIC_LOCK 0)' CMakeLists.txt
+      '';
     };
   };
   inherit (examples.v80.${name}) hw hwSource;

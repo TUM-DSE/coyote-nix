@@ -228,6 +228,8 @@ pkgs.runCommand "coyote-nix-examples"
     # replaced and its own hdl/ kept.
     apu=${apuApplication.hwSource}
     grep -qx 'set(EN_APU 1)' "$apu/CMakeLists.txt"
+    grep -qx 'set(STATIC_LOCK 0)' "$apu/CMakeLists.txt"
+    ! grep -q 'STATIC_LOCK' ${v80.apu_linux.hwSource}/CMakeLists.txt
     grep -q 'fixture vFPGA body' "$apu/src/vfpga_top.svh"
     test -f "$apu/src/hdl/fixture_module.sv"
     test -f "$apu/src/hdl/coprocessor_slave.sv"
