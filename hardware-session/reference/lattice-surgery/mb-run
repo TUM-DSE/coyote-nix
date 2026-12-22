@@ -1,0 +1,19 @@
+#!/bin/sh
+# On the A72 (busybox initramfs): decode the packaged syndromes on the
+# MicroBlossom vFPGA and print the log between markers with its sha256.
+#   mb-run [MMIO_BASE] [REPEAT]
+# The vFPGA's 64 KiB user window (BAR4+0x120000 on the host) is at
+# 0x4_0012_0000 on M_AXI_FPD; the bridge aliases the readout block at 0x8000.
+base=${1:-0x400120000}
+repeat=${2:-500}
+share=${MB_SHARE:-/usr/share/microblossom}
+out=${MB_OUT:-/tmp/mb}
+mkdir -p $out
+echo "MB_RUN base=$base repeat=$repeat cases_sha256=$(sha256sum $share/cases.defects | cut -d' ' -f1)"
+microblossom-a72 --mmio-base "$base" --mmio-size 0x10000 --readout-base 0x8000 --timer-hz 250e6 \
+  --repeat "$repeat" decode $share/cases.defects > $out/decode.log 2>&1
+echo "MB_EXIT=$?"
+echo "MB_LOG_SHA256=$(sha256sum $out/decode.log | cut -d' ' -f1) lines=$(wc -l < $out/decode.log)"
+echo "MB_LOG_BEGIN"
+cat $out/decode.log
+echo "MB_LOG_END"
