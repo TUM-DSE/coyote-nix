@@ -482,6 +482,46 @@
           pname = "example-v80-multi-region-app";
           shellPackage = evalV80MultiRegionShell;
         };
+        # Implements region 2 only; regions 0 and 1 stay as in the shell.
+        evalV80RebuildRegionApp = coyoteNixLib.mkCoyoteAppPackage {
+          inherit pkgs;
+          tools = evalTools;
+          coyoteRoot = ./.;
+          hwSource = ./.;
+          xilinxShareRoot = "/nonexistent/xilinx";
+          pname = "example-v80-rebuild-region-app";
+          shellPackage = evalV80MultiRegionShell;
+          rebuildRegions = [ 2 ];
+          writeFullImage = true;
+        };
+        invalidV80RebuildRegionEvals = map (
+          args:
+          let
+            contract =
+              (coyoteNixLib.mkCoyoteAppPackage (
+                {
+                  inherit pkgs;
+                  tools = evalTools;
+                  coyoteRoot = ./.;
+                  hwSource = ./.;
+                  xilinxShareRoot = "/nonexistent/xilinx";
+                  pname = "invalid-v80-rebuild-region-app";
+                  shellPackage = evalV80MultiRegionShell;
+                }
+                // args
+              )).coyoteTwoStage;
+            observed = [
+              contract.expectedBitstreams
+              contract.appCmakeFlags
+            ];
+          in
+          builtins.tryEval (builtins.deepSeq observed observed)
+        ) [
+          { rebuildRegions = [ ]; }
+          { rebuildRegions = [ 3 ]; }
+          { rebuildRegions = [ 1 1 ]; }
+          { cmakeFlags = [ "-DAPP_REBUILD_REGIONS:STRING=2" ]; }
+        ];
         evalV80MultiRegionExternalStaticShell = coyoteNixLib.mkCoyoteShellPackage {
           inherit pkgs;
           tools = evalTools;
@@ -1047,6 +1087,8 @@
           (phaseScript "v80-app-route-build-phase.sh" evalV80App.coyoteTwoStage.stages.route.buildPhase)
           (phaseScript "v80-app-build-phase.sh" evalV80App.buildPhase)
           (phaseScript "v80-app-install-phase.sh" evalV80App.installPhase)
+          (phaseScript "v80-rebuild-region-app-link-install-phase.sh" evalV80RebuildRegionApp.coyoteTwoStage.stages.link.installPhase)
+          (phaseScript "v80-rebuild-region-app-install-phase.sh" evalV80RebuildRegionApp.installPhase)
         ];
         # These checks evaluate packages whose supported host is x86_64 only.
         x86Check = name: if system == "x86_64-linux" then name else null;
@@ -2047,6 +2089,16 @@
           assert !invalidV80ShellRegionFlagEval.success;
           assert !invalidV80AppRegionFlagEval.success;
           assert !invalidV80AppTopologyEval.success;
+          assert
+            evalV80RebuildRegionApp.coyoteTwoStage.expectedBitstreams == [
+              "config_0/vfpga_c0_2.pdi"
+              "config_0/full_image/cyt_top.pdi"
+            ];
+          assert evalV80RebuildRegionApp.coyoteTwoStage.regions.implemented == [ 2 ];
+          assert evalV80RebuildRegionApp.coyoteTwoStage.regions.retained == [ 0 1 ];
+          assert builtins.elem "-DAPP_REBUILD_REGIONS:STRING=2" evalV80RebuildRegionApp.coyoteTwoStage.appCmakeFlags;
+          assert evalV80MultiRegionApp.coyoteTwoStage.regions.retained == [ ];
+          assert builtins.all (result: !result.success) invalidV80RebuildRegionEvals;
           assert evalV80Shell.coyoteTwoStage.kind == "shell";
           assert !evalV80Shell.coyoteTwoStage.implementation.enforceTiming;
           assert evalV80Shell.coyoteTwoStage.implementation.timingPolicy == "warn";
@@ -2308,6 +2360,20 @@
             }
             ''
               bash ${./tests/app-link-integrity-policy.sh} ${./nix/tools/check-app-link-integrity.sh}
+              touch "$out"
+            '';
+
+        checks.app-retained-regions-policy =
+          pkgs.runCommand "app-retained-regions-policy"
+            {
+              nativeBuildInputs = [
+                pkgs.bash
+                pkgs.gnugrep
+                pkgs.jq
+              ];
+            }
+            ''
+              bash ${./tests/app-retained-regions-policy.sh} ${./nix/tools/check-app-retained-regions.sh}
               touch "$out"
             '';
 
