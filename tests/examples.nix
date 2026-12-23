@@ -151,6 +151,21 @@ assert u280.multitenancy ? hw && !(u280.multitenancy ? shell);
 assert v80.app_reconfiguration ? hw && !(v80.app_reconfiguration ? shell);
 assert apuApplication.hw.drvPath != v80.apu_linux.hw.drvPath;
 assert lib.isDerivation apuApplication.bootImage;
+# Extra CMake settings change the build; malformed ones are refused.
+assert
+  (coyoteNixLib.mkCoyoteV80ApuApplication {
+    inherit pkgs site;
+    name = "apu_fixture";
+    vfpgaSource = apuVfpga;
+    cmakeSettings.EN_APU_DIRECT_CTRL = 1;
+  }).hw.drvPath != apuApplication.hw.drvPath;
+assert fails
+  (coyoteNixLib.mkCoyoteV80ApuApplication {
+    inherit pkgs site;
+    name = "apu_fixture";
+    vfpgaSource = apuVfpga;
+    cmakeSettings.EN_APU_DIRECT_CTRL = "1)\nset(X 1";
+  }).hw;
 assert fails
   (coyoteNixLib.mkCoyoteV80ApuApplication {
     inherit pkgs site;
