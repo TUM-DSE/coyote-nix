@@ -524,6 +524,13 @@ Explicit arguments still override board-derived defaults. The expected board fie
 
 ## Optional XSDB tool
 
+`mkTools` accepts `toolDataOverlay = { version = "2025.1"; root = <store path>; }`
+and passes it to fpga-nix's declared tool-data overlay; `tools.toolDataOverlayManifest`
+records it. `lib/xilplmiSparseIpiToolData.nix` packages the xilplmi_v2_2 sparse-IPI
+interrupt-dispatch repair for Vivado 2025.1 as such a root, from a hash-pinned vendor
+archive. The device-free check `xilplmi-sparse-ipi-regression` runs the original and
+packaged handlers.
+
 `mkTools` exposes `tools.xsdb` for consumers that need the standard Xilinx debugger.
 Add it explicitly to a development shell; it is not added to the default tools or
 embedded bundle. `COYOTE_NIX_XILINX_VERSION` selects the Vitis installation, using
