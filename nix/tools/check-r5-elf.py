@@ -10,6 +10,10 @@ from pathlib import Path
 from elftools.elf.elffile import ELFFile
 
 
+PF_X = 0x1
+PF_W = 0x2
+
+
 class ContractError(RuntimeError):
     pass
 
@@ -31,6 +35,15 @@ def in_tcm(start, size, contract):
     return any(interval_in_region(start, size, contract[name]) for name in ("atcm", "btcm"))
 
 
+def read_only_data(contract):
+    return contract.get("readOnlyData")
+
+
+def in_read_only_data(start, size, contract):
+    region = read_only_data(contract)
+    return region is not None and interval_in_region(start, size, region)
+
+
 def require(condition, message):
     if not condition:
         raise ContractError(message)
@@ -43,7 +56,9 @@ def validate_contract(contract):
         "statusAddress", "statusBytes", "requiredSymbols", "absoluteSymbols",
         "platformContractId",
     }
-    require(set(contract) == required_fields, "platform contract fields do not match v1")
+    optional_fields = {"readOnlyData"}
+    require(required_fields <= set(contract) <= required_fields | optional_fields,
+            "platform contract fields do not match v1")
     require(contract["api"] == "coyote.v80-r5-platform/v1", "wrong platform contract API")
     require(contract["processor"] == "psv_cortexr5_0", "wrong processor")
     require(contract["core"] == "r5-0", "wrong boot core")
@@ -62,6 +77,14 @@ def validate_contract(contract):
         require(number(contract[name]["base"]) >= 0, f"{name} base is invalid")
         require(number(contract[name]["bytes"]) > 0, f"{name} size must be positive")
     ranges = [contract[name] for name in ("atcm", "btcm", "scratch")]
+    if read_only_data(contract) is not None:
+        region = contract["readOnlyData"]
+        require(set(region) == {"section", "base", "bytes"}, "readOnlyData fields are invalid")
+        require(isinstance(region["section"], str) and region["section"].startswith("."),
+                "readOnlyData section name is invalid")
+        require(number(region["base"]) >= 0 and number(region["bytes"]) > 0,
+                "readOnlyData range is invalid")
+        ranges.append(region)
     for index, region in enumerate(ranges):
         start = number(region["base"])
         end = start + number(region["bytes"])
@@ -141,7 +164,12 @@ def validate(path, contract):
             physical = int(segment.header["p_paddr"])
             virtual = int(segment.header["p_vaddr"])
             require(physical == virtual, "load segment physical and virtual addresses must match")
-            require(in_tcm(physical, mem_size, contract), f"load segment 0x{physical:x}+0x{mem_size:x} is outside TCM")
+            if not in_tcm(physical, mem_size, contract):
+                require(
+                    in_read_only_data(physical, mem_size, contract)
+                    and (int(segment.header["p_flags"]) & (PF_W | PF_X)) == 0,
+                    f"load segment 0x{physical:x}+0x{mem_size:x} is outside TCM and read-only data",
+                )
             load_segments.append(
                 (physical, mem_size, int(segment.header["p_flags"]),
                  segment_offset, file_size)
@@ -158,6 +186,7 @@ def validate(path, contract):
 
         stack_floor = number(contract["absoluteSymbols"]["__stack_floor"])
         allocated_sections = []
+        read_only_sections = []
         for section in elf.iter_sections():
             name = section.name
             flags = int(section.header["sh_flags"])
@@ -167,13 +196,23 @@ def validate(path, contract):
                 raise ContractError(f"relocation section {name} is forbidden")
             if flags & 0x2 and size:  # SHF_ALLOC
                 start = int(section.header["sh_addr"])
-                require(in_tcm(start, size, contract), f"allocated section {name} is outside TCM")
+                section_is_read_only = not in_tcm(start, size, contract)
+                if section_is_read_only:
+                    require(
+                        name == read_only_data(contract)["section"]
+                        and in_read_only_data(start, size, contract)
+                        and (flags & (0x1 | 0x4)) == 0
+                        and section_type != "SHT_NOBITS",
+                        f"allocated section {name} is outside TCM and read-only data",
+                    )
+                    read_only_sections.append(name)
                 compatible_segments = [
                     segment
                     for segment in load_segments
                     if segment[0] <= start and start + size <= segment[0] + segment[1]
                     and ((flags & 0x4) == 0 or segment[2] & 0x1)
                     and ((flags & 0x1) == 0 or segment[2] & 0x2)
+                    and (not section_is_read_only or (segment[2] & (PF_W | PF_X)) == 0)
                 ]
                 require(compatible_segments, f"allocated section {name} has no permission-compatible load segment")
                 if section_type != "SHT_NOBITS":
@@ -258,7 +297,8 @@ def validate(path, contract):
             "classBits": 32,
             "littleEndian": True,
             "loadSegments": len(load_segments),
-            "tcmOnly": True,
+            "tcmOnly": not read_only_sections,
+            "readOnlyDataSections": sorted(read_only_sections),
             "hardFloatAbi": False,
         }
 

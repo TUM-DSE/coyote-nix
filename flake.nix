@@ -1276,6 +1276,14 @@
           coyoteLib = coyoteNixLib;
         };
 
+        checks.r5-elf-readonly-data = pkgs.runCommand "r5-elf-readonly-data"
+          {
+            nativeBuildInputs = [ (pkgs.python3.withPackages (packages: [ packages.pyelftools ])) ];
+          }
+          ''
+            python3 -I ${./tests/r5-elf-readonly-data.py} ${./nix/tools/check-r5-elf.py} > "$out"
+          '';
+
         packages.xilplmi-sparse-ipi-tool-data = xilplmiSparseIpiToolData;
         checks.xilplmi-sparse-ipi-regression = import ./tests/xilplmi-sparse-ipi.nix {
           inherit pkgs;
