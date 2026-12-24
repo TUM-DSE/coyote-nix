@@ -9,7 +9,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     fpga-nix = {
-      url = "github:TUM-DSE/fpga-nix";
+      url = "github:TUM-DSE/fpga-nix/2125133a0c010f1b2bd2dcaeceee806e7c483859";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
       inputs.fpgahog.follows = "fpgahog";
