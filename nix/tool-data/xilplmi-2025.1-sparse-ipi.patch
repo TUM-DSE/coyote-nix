@@ -1,0 +1,38 @@
+--- a/lib/sw_services/xilplmi_v2_2/src/versal/server/xplmi_plat.c
++++ b/lib/sw_services/xilplmi_v2_2/src/versal/server/xplmi_plat.c
+@@ -61,6 +61,7 @@
+ #include "xcfupmc.h"
+ #include "xplmi_gic_interrupts.h"
+ #include "xplmi_plat.h"
++#include "xplmi_ipi.h"
+ #ifndef SDT
+ 	#include "microblaze_sleep.h"
+ #else
+@@ -481,6 +482,7 @@
+ 	u32 IpiMaskVal;
+ 	u32 IpiIndex;
+ 	u32 IpiIndexMask;
++	XIpiPsu *IpiInstance;
+ 
+ 	/* Check if the received interrupt is IPI */
+ 	if (PlmIntrId == XPLMI_IPI_INTR_ID) {
+@@ -488,13 +490,15 @@
+ 		IpiMaskVal = Xil_In32(IPI_PMC_IMR);
+ 		XPlmi_Out32(IPI_PMC_IDR, IpiIntrVal);
++		IpiInstance = XPlmi_GetIpiInstance();
+ 		/*
+-		 * Check IPI source channel and add channel specific task to
+-		 * task queue according to the channel priority
++		 * Dispatch configured sources using their masks and buffer indices,
++		 * matching task registration. Target count is not source bit width.
+ 		 */
+ 		for (IpiIndex = 0U; IpiIndex < XPLMI_IPI_MASK_COUNT; ++IpiIndex) {
+-			IpiIndexMask = (u32)1U << IpiIndex;
++			IpiIndexMask = IpiInstance->Config.TargetList[IpiIndex].Mask;
+ 			if (((IpiIntrVal & IpiIndexMask) != 0U) &&
+ 				((IpiMaskVal & IpiIndexMask) == 0U)) {
+-				XPlmi_GicIntrAddTask(XPlmi_GetIpiIntrId(IpiIndex));
++				XPlmi_GicIntrAddTask(XPlmi_GetIpiIntrId(
++					IpiInstance->Config.TargetList[IpiIndex].BufferIndex));
+ 			}
+ 		}

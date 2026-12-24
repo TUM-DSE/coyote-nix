@@ -9,7 +9,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     fpga-nix = {
-      url = "github:TUM-DSE/fpga-nix";
+      url = "github:TUM-DSE/fpga-nix/2125133a0c010f1b2bd2dcaeceee806e7c483859";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
       inputs.fpgahog.follows = "fpgahog";
@@ -1050,6 +1050,7 @@
         ];
         # These checks evaluate packages whose supported host is x86_64 only.
         x86Check = name: if system == "x86_64-linux" then name else null;
+        xilplmiSparseIpiToolData = import ./lib/xilplmiSparseIpiToolData.nix { inherit pkgs; };
       in
       {
         checks.coyote-source-delta =
@@ -1273,6 +1274,12 @@
         checks.${x86Check "subdivision-reference"} = import ./tests/subdivision-reference.nix {
           inherit pkgs;
           coyoteLib = coyoteNixLib;
+        };
+
+        packages.xilplmi-sparse-ipi-tool-data = xilplmiSparseIpiToolData;
+        checks.xilplmi-sparse-ipi-regression = import ./tests/xilplmi-sparse-ipi.nix {
+          inherit pkgs;
+          toolData = xilplmiSparseIpiToolData;
         };
 
         packages.coyote-driver-qualification =
