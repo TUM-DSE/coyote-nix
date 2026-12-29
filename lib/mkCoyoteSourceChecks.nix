@@ -814,6 +814,29 @@ let
         touch "$out"
       '';
 
+  # Peer link: two Aurora transports over a behavioral Aurora link (frame
+  # delivery, flow control, every epoch-ending loss), and the byte-lane wire
+  # contract. Present only in Coyote sources with the peer link.
+  peerLinkSources = builtins.pathExists "${coyoteRoot}/hw/tests/peer/run_peer_aurora_transport_test.sh";
+  peerTransportSimulation =
+    pkgs.runCommand "coyote-peer-aurora-transport-simulation"
+      {
+        nativeBuildInputs = [
+          pkgs.stdenv.cc
+          pkgs.gnumake
+          pkgs.python3
+          pkgs.verilator
+        ];
+      }
+      ''
+        set -euo pipefail
+        bash ${coyoteRoot}/hw/tests/peer/run_peer_aurora_transport_test.sh | tee log
+        grep -q '^PASS peer_aurora_transport_tb' log
+        bash ${coyoteRoot}/hw/tests/peer/run_peer_aurora_byte_lanes_test.sh | tee log
+        grep -q '^PASS peer_aurora_byte_lanes_tb' log
+        touch "$out"
+      '';
+
   qdmaWriteWrapperSimulation =
     pkgs.runCommand "coyote-qdma-write-wrapper-simulation"
       {
@@ -1140,6 +1163,8 @@ in
     r5ProviderStackLint
     qdmaWriteWrapperSimulation
     qdmaReadWrapperSimulation
+    peerLinkSources
+    peerTransportSimulation
     residentDiscoverySimulation
     coprocessorControlSimulation
     axiTieOffSimulation
