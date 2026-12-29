@@ -8,12 +8,17 @@
   platforms ? pkgs.lib.platforms.linux,
   extraRuntimeInputs ? [ ],
   fpgahogPackage ? null,
+  # Declared vendor tool-data root for every Xilinx wrapper in this instance;
+  # see fpga-nix's mkXilinxTools.
+  toolDataOverlay ? null,
 }:
 let
   common = ../nix/tools/coyote-common.sh;
 
   # Vendor tool wrappers and host tools come from fpga-nix.
-  xilinx = fpgaNixLib.mkXilinxTools { inherit pkgs xilinxShareRoot platforms; };
+  xilinx = fpgaNixLib.mkXilinxTools {
+    inherit pkgs xilinxShareRoot platforms toolDataOverlay;
+  };
   host = fpgaNixLib.mkHostTools { inherit pkgs platforms; };
 
   coyoteRootValue = toString coyoteRoot;
@@ -74,7 +79,7 @@ let
 in
 rec {
   inherit mkTool;
-  inherit (xilinx) wrapperLib;
+  inherit (xilinx) wrapperLib toolDataOverlayManifest;
 
   # Coyote's hardware stage runner, on top of fpga-nix's stage runtime.
   coyoteStageRunner = pkgs.writeText "run-coyote-hw-stage-build.sh" (
