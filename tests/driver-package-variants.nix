@@ -1,4 +1,4 @@
-{ pkgs }:
+{ pkgs, flakeLib }:
 let
   mkPackage = import ../lib/mkCoyoteDriverPackage.nix;
   mkPackages = import ../lib/mkCoyoteDriverPackages.nix;
@@ -49,6 +49,27 @@ let
       driverVariant = "versal";
     }
   );
+  # The flake API defaults to the isolated driver of each platform; legacy stays selectable.
+  flakeMatrix = flakeLib.mkCoyoteDriverPackages (
+    common
+    // {
+      driverKernels.test = kernel;
+      targetPlatforms = [
+        "ultrascale_plus"
+        "versal"
+      ];
+    }
+  );
+  flakeLegacyMatrix = flakeLib.mkCoyoteDriverPackages (
+    common
+    // {
+      driverKernels.test = kernel;
+      targetPlatforms = [ "versal" ];
+      driverVariant = "legacy";
+    }
+  );
+  flakeSingle = flakeLib.mkCoyoteDriverPackage (packageArgs // { targetPlatform = "versal"; });
+  flakeSingleLegacy = flakeLib.mkCoyoteDriverPackage (packageArgs // { driverVariant = "legacy"; });
   rejected = attrs: !(builtins.tryEval (mkPackage (packageArgs // attrs)).drvPath).success;
   cases = [
     {
@@ -68,6 +89,36 @@ let
       platform = "versal";
       variant = "versal";
       module = "coyote_driver_versal";
+    }
+    {
+      package = flakeMatrix.coyote-driver-ultrascale_plus-test;
+      platform = "ultrascale_plus";
+      variant = "ultrascale_plus";
+      module = "coyote_driver_ultrascale_plus";
+    }
+    {
+      package = flakeMatrix.coyote-driver-versal-test;
+      platform = "versal";
+      variant = "versal";
+      module = "coyote_driver_versal";
+    }
+    {
+      package = flakeSingle;
+      platform = "versal";
+      variant = "versal";
+      module = "coyote_driver_versal";
+    }
+    {
+      package = flakeLegacyMatrix.coyote-driver-versal-test;
+      platform = "versal";
+      variant = "legacy";
+      module = "coyote_driver";
+    }
+    {
+      package = flakeSingleLegacy;
+      platform = "ultrascale_plus";
+      variant = "legacy";
+      module = "coyote_driver";
     }
   ];
 in

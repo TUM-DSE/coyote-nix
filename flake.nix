@@ -95,10 +95,27 @@
         defaultCoyoteRevision = coyote.rev;
         defaultDriverSource = coyoteDriver;
         defaultDriverRevision = coyoteDriver.rev;
+        # The flake API builds the isolated per-platform driver by default
+        # (coyote_driver_versal, coyote_driver_ultrascale_plus); pass
+        # driverVariant = "legacy" for coyote_driver.
         mkCoyoteDriverPackage =
-          args: baseLib.mkCoyoteDriverPackage ({ driverSource = coyoteDriver; } // args);
+          args:
+          baseLib.mkCoyoteDriverPackage (
+            {
+              driverSource = coyoteDriver;
+              driverVariant = args.targetPlatform;
+            }
+            // args
+          );
         mkCoyoteDriverPackages =
-          args: baseLib.mkCoyoteDriverPackages ({ driverSource = coyoteDriver; } // args);
+          args:
+          baseLib.mkCoyoteDriverPackages (
+            {
+              driverSource = coyoteDriver;
+              driverVariant = combo: combo.targetPlatform;
+            }
+            // args
+          );
         mkCoyoteDriverChecks =
           args: baseLib.mkCoyoteDriverChecks ({ driverSource = coyoteDriver; } // args);
       };
@@ -1376,6 +1393,7 @@
 
         checks.${x86Check "driver-package-variants"} = import ./tests/driver-package-variants.nix {
           inherit pkgs;
+          flakeLib = coyoteNixLib;
         };
 
         checks.${x86Check "examples"} = import ./tests/examples.nix { inherit pkgs coyoteNixLib; };

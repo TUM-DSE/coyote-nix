@@ -429,12 +429,15 @@ coyote-driver-<targetPlatform>-<hostName>
 
 The site flake still owns host inventory and kernel policy; this helper only encodes the generic package-matrix mechanics.
 
-Both builders accept `driverVariant`, defaulting to `"legacy"`. With a
-variant-capable `driverSource`, select `"ultrascale_plus"` or `"versal"`; a
-nonlegacy variant must match `targetPlatform`. The matrix also accepts
-`driverVariant = combo: combo.targetPlatform;`. The default driver source supports
-both legacy and isolated identities. Historical source overrides must provide
-variant support when selecting a nonlegacy identity.
+Both builders accept `driverVariant`. Through the flake API (`coyote-nix.lib`) it
+defaults to the target platform, i.e. the isolated driver of each platform:
+`coyote_driver_versal` for V80 and `coyote_driver_ultrascale_plus` for U280. Pass
+`driverVariant = "legacy";` for the single legacy `coyote_driver`. A nonlegacy
+variant must match `targetPlatform`; the matrix also accepts a function of
+`{ hostName, targetPlatform }`. Direct `import ./lib` users keep the historical
+`"legacy"` default (their default source is `coyoteRoot`). The default driver
+source supports both identities; a historical `driverSource` override must
+provide variant support or select `"legacy"`.
 
 Legacy produces `coyote_driver.ko`; isolated variants produce
 `coyote_driver_<family>.ko`, installed at the package root and under the kernel's
@@ -443,11 +446,14 @@ Legacy produces `coyote_driver.ko`; isolated variants produce
 attributes. Identity is derived from the variant, not an arbitrary filename.
 Default package discovery requires exactly one root `.ko` and refuses ambiguity.
 
-Rebuild userspace against the namespace-capable Coyote library and select
-`COYOTE_DEVICE_PREFIX=coyote_ultrascale_plus_fpga` or `coyote_versal_fpga`.
-Device indices are local to each module. Old libraries ignore the variable;
-setting it alone does not retarget an old executable. `mkTools` must likewise
-receive the namespace-capable `coyoteRoot` for `reconfigure-app`. There are no
+The isolated drivers name their nodes `/dev/coyote_<family>_fpga_<board>_*`
+instead of `/dev/coyote_fpga_<board>_*`. A Coyote host library that selects the
+namespace from the existing nodes (Coyote `develop` from the "select the device
+namespace" change) works with either driver without configuration; older
+namespace-capable libraries need `COYOTE_DEVICE_PREFIX=coyote_ultrascale_plus_fpga`
+or `coyote_versal_fpga`, and libraries without namespaces only work with the legacy
+driver. Device indices are local to each module. `mkTools` must likewise
+receive a namespace-capable `coyoteRoot` for `reconfigure-app`. There are no
 conflicting legacy device aliases or automatic IPC permission changes.
 
 ### Driver qualification
