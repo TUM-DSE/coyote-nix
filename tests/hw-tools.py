@@ -4,10 +4,12 @@ Usage: python3 tests/hw-tools.py <repository-root>
 Like driver-deployment.py, the fixture relocates literal sysfs paths in copies
 of the tools. Commands that would change the host only log to "mutations".
 """
+import contextlib
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -110,22 +112,27 @@ for endpoint in "$FIXTURE/sys/bus/pci/drivers/$1"/????:??:??.?; do
   rm "$FIXTURE/sys/bus/pci/devices/${endpoint##*/}/driver" "$endpoint"
 done
 rm -rf "$FIXTURE/sys/module/$1"''')
-        self.script("insmod", '''echo "insmod $*" >> "$LOG"
+        # Every step that touches the FPGA records its root port's power/control.
+        power = 'echo "$(basename "$0") $(cat "$FIXTURE/sys/bus/pci/devices/$PORT/power/control")"' \
+            ' >> "$FIXTURE/power"\n'
+        self.env["PORT"] = V80_PORT
+        self.script("insmod", power + '''echo "insmod $*" >> "$LOG"
 mkdir -p "$FIXTURE/sys/module/$NAME" "$FIXTURE/sys/bus/pci/drivers/$NAME"
 ln -s "$FIXTURE/sys/bus/pci/drivers/$NAME" "$FIXTURE/sys/bus/pci/devices/$FPGA_BDF/driver"
 ln -s "$FIXTURE/sys/bus/pci/devices/$FPGA_BDF" "$FIXTURE/sys/bus/pci/drivers/$NAME/$FPGA_BDF"
 if [ -n "${INSMOD_ALSO_BINDS:-}" ]; then fixture-bind "$INSMOD_ALSO_BINDS" "$NAME"; fi''')
         # HOT_RESET_BIND="<bdf> <driver>" models a driver probing a function after the rescan.
-        self.script("fpga-nix-hot-reset", '''echo "fpga-nix-hot-reset $*" >> "$LOG"
+        self.script("fpga-nix-hot-reset", power + '''echo "fpga-nix-hot-reset $*" >> "$LOG"
 if [ -n "${HOT_RESET_BIND:-}" ]; then fixture-bind $HOT_RESET_BIND; fi''')
         self.script("fixture-bind", '''mkdir -p "$FIXTURE/sys/bus/pci/drivers/$2" "$FIXTURE/sys/module/$2"
 ln -s "$FIXTURE/sys/bus/pci/drivers/$2" "$FIXTURE/sys/bus/pci/devices/$1/driver"
 ln -s "$FIXTURE/sys/bus/pci/devices/$1" "$FIXTURE/sys/bus/pci/drivers/$2/$1"''')
-        self.script("program-fpga", '''echo "program-fpga $*" >> "$LOG"
+        self.script("program-fpga", power + '''echo "program-fpga $*" >> "$LOG"
 for var in FPGA_JTAG_TARGET FPGA_NIX_HW_SERVER_PORT FPGA_PART_HINT FDEV_NAME; do
   echo "$var=${!var:-}" >> "$RECORD"
-done''')
-        self.script("set-hugepages", 'echo "set-hugepages $*" >> "$LOG"')
+done
+eval "${PROGRAM_HOOK:-:}"''')
+        self.script("set-hugepages", power + 'echo "set-hugepages $*" >> "$LOG"')
 
     def relocate(self, text):
         text = text.replace("/run/current-system", f"{self.root}/current-system")
@@ -136,8 +143,14 @@ done''')
         path.mkdir(parents=True)
         (path / "modalias").write_text(modalias + "\n")
         (path / "vendor").write_text("0x10ee\n")
+        # The root port, runtime-suspendable as the kernel's PCIe port driver leaves it.
+        (path.parent / "power").mkdir()
+        (path.parent / "power/control").write_text("auto\n")
+        (path.parent / "vendor").write_text("0x1022\n")
+        (path.parent / "class").write_text("0x060400\n")
         devices = self.sys / "bus/pci/devices"
         devices.mkdir(parents=True, exist_ok=True)
+        (devices / port).symlink_to(path.parent)
         (devices / bdf).symlink_to(path)
         return devices / bdf
 
@@ -367,14 +380,18 @@ class DryRun(Fixture):
         result = self.deploy("--board", "v80", "--dry-run")
         self.assert_untouched()
         self.assertEqual(self.binding(V80), VERSAL)
+        power = self.sys / "bus/pci/devices" / V80_PORT / "power/control"
+        self.assertEqual(power.read_text(), "auto\n")
         lines = result.stdout.splitlines()
         expected = [
             f"would run: sudo rmmod {VERSAL}",
+            f"would run: echo on | sudo tee {power}",
             f"would run: hot-reset --rescan root-port {V80}",
             f"would run: program-fpga {self.image}",
             f"would run: hot-reset --rescan root-port {V80}",
             "would run: sudo sysctl -w vm.nr_hugepages=1024",
             f"would run: sudo insmod {self.ko}",
+            f"would run: echo auto | sudo tee {power}",
         ]
         self.assertEqual([line for line in lines if line.startswith("would run:")], expected)
         self.assertIn(f"hot reset of port {V80_PORT}, then rescan", result.stdout)
@@ -453,6 +470,80 @@ class NoDriver(Fixture):
         result = self.deploy("--board", "v80", "--no-driver", "--dry-run")
         self.assertIn("skipped (--no-driver)", result.stdout)
         self.assertEqual(self.mutations(), [])
+
+
+class RootPortPower(Fixture):
+    def port_power(self):
+        return (self.sys / "bus/pci/devices" / V80_PORT / "power/control").read_text().strip()
+
+    def power_during_steps(self):
+        return (self.root / "power").read_text().splitlines()
+
+    def test_deploy_holds_the_root_port_on_until_the_driver_is_inserted(self):
+        result = self.deploy("--board", "v80")
+        self.assertEqual(self.power_during_steps(), [
+            "fpga-nix-hot-reset on", "program-fpga on", "fpga-nix-hot-reset on",
+            "set-hugepages on", "insmod on"])
+        self.assertEqual(self.port_power(), "auto")
+        self.assertIn(f"Restored power/control=auto on root port {V80_PORT}", result.stderr)
+
+    def test_without_a_board_the_endpoints_parent_is_held(self):
+        self.env.update(FPGA_BDF=V80, TARGET_PLATFORM="versal")
+        self.deploy()
+        self.assertEqual(set(self.power_during_steps()) - {"fpga-nix-hot-reset on"},
+                         {"program-fpga on", "set-hugepages on", "insmod on"})
+        self.assertEqual(self.port_power(), "auto")
+
+    def test_a_port_that_was_on_stays_on(self):
+        (self.sys / "bus/pci/devices" / V80_PORT / "power/control").write_text("on\n")
+        self.deploy("--board", "v80")
+        self.assertEqual(self.port_power(), "on")
+
+    def test_no_driver_restores_the_port_before_stopping(self):
+        self.deploy("--board", "v80", "--no-driver")
+        self.assertEqual(self.power_during_steps(), [
+            "fpga-nix-hot-reset on", "program-fpga on", "fpga-nix-hot-reset on",
+            "set-hugepages on"])
+        self.assertEqual(self.port_power(), "auto")
+
+    def test_failed_programming_restores_the_port(self):
+        self.env["PROGRAM_HOOK"] = "exit 1"
+        self.deploy("--board", "v80", rc=None)
+        self.assertEqual(self.power_during_steps(), ["fpga-nix-hot-reset on", "program-fpga on"])
+        self.assertEqual(self.port_power(), "auto")
+        self.assertNotIn(f"insmod {self.ko}", self.mutations())
+
+    def test_a_signal_during_programming_restores_the_port(self):
+        marker = self.root / "programming"
+        self.env["PROGRAM_HOOK"] = f'echo $$ > "{marker}.tmp"; mv "{marker}.tmp" "{marker}"; exec sleep 30'
+        proc = subprocess.Popen(
+            [str(self.bin / "deploy-hw"), "--no-claim", "--board", "v80", str(self.image)], env=self.env,
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            for _ in range(200):
+                if marker.exists() or proc.poll() is not None:
+                    break
+                subprocess.run(["sleep", "0.05"])
+            self.assertTrue(marker.exists(), "programming did not start")
+            self.assertEqual(self.port_power(), "on")
+            os.killpg(proc.pid, signal.SIGTERM)
+            # timeout(1) runs the programmer in its own process group, so it
+            # keeps running; deploy-hw keeps the port on until it has ended.
+            subprocess.run(["sleep", "0.3"])
+            self.assertIsNone(proc.poll())
+            self.assertEqual(self.port_power(), "on")
+            os.kill(int(marker.read_text()), signal.SIGKILL)
+            out, err = proc.communicate(timeout=20)
+        finally:
+            if marker.exists():
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(int(marker.read_text()), signal.SIGKILL)
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+        self.assertEqual(proc.returncode, 143, out + err)
+        self.assertEqual(self.port_power(), "auto")
+        self.assertNotIn(f"insmod {self.ko}", self.mutations())
 
 
 if __name__ == "__main__":
