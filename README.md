@@ -11,8 +11,9 @@ This repository provides generic Coyote/Xilinx/Nix mechanics that can be shared 
 coyote-nix builds on [fpga-nix](https://github.com/TUM-DSE/fpga-nix), the
 vendor-neutral base layer. The Xilinx tool wrappers (`vivado`, `hw_server`,
 `vitis_hls`, Bootgen, XSDB, the Arm R5 toolchain), JTAG programming,
-`hot-reset` and `set-hugepages` come from fpga-nix. `mkTools` still exposes them
-under the same attribute names, and `program-cli` is a Coyote layer over
+`hot-reset` and `set-hugepages` come from fpga-nix; coyote-nix's `hot-reset`
+runs fpga-nix's with the endpoint and rescan method from the board facts. `mkTools`
+still exposes them under the same attribute names, and `program-cli` is a Coyote layer over
 fpga-nix's `program-fpga`.
 
 The flake supplies `fpga-nix.lib` to `mkTools`. Direct importers of `./lib` must
@@ -576,7 +577,41 @@ insert-driver [driver.ko] image.bit|image.pdi
 
 It is only for full-device programming. Do not pass a U280 application `.bin` to `deploy-hw`; unsupported image types are rejected during preflight before the driver is unloaded or any hardware action begins.
 
-`insert-driver`, `unload-driver`, and `deploy-hw` require `FPGA_BDF` identifying an
+### Board facts
+
+The hardware tools (`deploy-hw`, `insert-driver`, `unload-driver`, `program-cli`,
+`hot-reset`) take a board name and look up that FPGA's facts for the current host
+in the site's board facts (doctor-cluster-xilinx's `hosts`, which `mkTools` takes
+as `boardFacts`; the flake passes its `site` input's):
+
+```sh
+deploy-hw --board v80 image.pdi
+```
+
+The host is `COYOTE_HOST_NAME` or the short host name. Every fact can be set
+separately, and an explicit flag or variable wins over the looked-up value:
+
+| Fact | Flag | Variables |
+| --- | --- | --- |
+| board | `--board` | `COYOTE_NIX_BOARD` (sets `FDEV_NAME`) |
+| endpoint | `--bdf` | `FPGA_BDF` |
+| driver platform | `--target-platform` | `TARGET_PLATFORM`, `COYOTE_NIX_TARGET_PLATFORM` |
+| part | `--part-hint` | `FPGA_PART_HINT` |
+| root port | `--root-port` | `FPGA_ROOT_PORT` |
+| rescan method | `--rescan` | `FPGA_NIX_HOT_RESET_RESCAN_METHOD` |
+| JTAG target | `--jtag-target` | `FPGA_JTAG_TARGET` |
+| hw_server port | `--hw-server-port` | `FPGA_NIX_HW_SERVER_PORT`, `COYOTE_NIX_HW_SERVER_PORT`, `HW_SERVER_PORT` |
+| UARTs | `--uarts` | `COYOTE_NIX_UARTS` |
+| other FPGAs | `--other-fpgas` | `COYOTE_NIX_OTHER_FPGAS` (`bdf[=expected-driver] ...`) |
+
+Each tool prints the values it uses and where each came from, including the
+looked-up value when an explicit one differs. A known root port must be the
+endpoint's parent PCIe port; otherwise the tools stop before changing anything,
+because the BDF or the root port is wrong. Without `--board`, the tools use the
+flags and variables only, as before.
+
+`insert-driver`, `unload-driver`, and `deploy-hw` require an endpoint BDF (from
+`--board`, `--bdf` or `FPGA_BDF`) identifying an
 existing endpoint (for example `0000:01:00.0`). Module insertion checks the internal
 module name, vermagic kernel release and actual PCI aliases against the selected
 endpoint's modalias, not the filename alone. Supported names are `coyote_driver`,

@@ -38,6 +38,25 @@ coyote_endpoint_preflight() {
     echo "ERROR: selected endpoint $FPGA_BDF belongs to another driver: $owner" >&2
     return 1
   fi
+  coyote_root_port_preflight
+}
+
+# A known root port must be the endpoint's parent. Otherwise the BDF or the
+# root port is wrong, and resetting the port would hit some other device.
+coyote_root_port_preflight() {
+  local expected actual
+  [ -n "${FPGA_ROOT_PORT:-}" ] || return 0
+  expected="$(coyote_normalize_bdf "$FPGA_ROOT_PORT" 2>/dev/null)" || {
+    echo "ERROR: invalid root port: $FPGA_ROOT_PORT" >&2
+    return 1
+  }
+  actual="$(readlink -f "/sys/bus/pci/devices/$FPGA_BDF")" || return 1
+  actual="$(basename "$(dirname "$actual")")"
+  if [ "$actual" != "$expected" ]; then
+    echo "ERROR: endpoint $FPGA_BDF sits below $actual, not below root port $expected" \
+      "($(coyote_fact_source_of root-port)). The BDF or the root port is wrong." >&2
+    return 1
+  fi
 }
 
 coyote_driver_loaded() {
@@ -377,4 +396,208 @@ activate_xilinx() {
   fi
 
   exec nix develop "$flake_ref#$shell_name" -c env COYOTE_NIX_IN_XILINX_DEVSHELL=1 "$cmd" "$@"
+}
+
+# Board facts and the hardware options every hardware tool takes.
+#
+# With --board <name> (or COYOTE_NIX_BOARD) a tool looks up the facts of that
+# FPGA on this host (COYOTE_HOST_NAME or the short host name) in the site's
+# board facts, a JSON file of doctor-cluster-xilinx's `hosts` that mkTools
+# writes and passes as COYOTE_NIX_BOARD_FACTS. Every fact can be set
+# separately by flag or environment variable, and an explicit value wins over
+# the looked-up one. Resolved values are exported under the first variable
+# name, so the tools a tool runs see the same values.
+#
+# Each entry: fact name (also the flag name), variables, JSON key.
+coyote_fact_table=(
+  "bdf|FPGA_BDF|bdf"
+  "target-platform|TARGET_PLATFORM COYOTE_NIX_TARGET_PLATFORM|targetPlatform"
+  "part-hint|FPGA_PART_HINT|partHint"
+  "root-port|FPGA_ROOT_PORT|rootPort"
+  "rescan|FPGA_NIX_HOT_RESET_RESCAN_METHOD|rescanMethod"
+  "jtag-target|FPGA_JTAG_TARGET|jtagTarget"
+  "hw-server-port|FPGA_NIX_HW_SERVER_PORT COYOTE_NIX_HW_SERVER_PORT HW_SERVER_PORT|hwServerPort"
+  "uarts|COYOTE_NIX_UARTS|uarts"
+  "other-fpgas|COYOTE_NIX_OTHER_FPGAS|otherFpgas"
+)
+declare -gA coyote_fact_flag=() coyote_fact_value=() coyote_fact_source=()
+coyote_board_flag=""
+# Read by the tools after coyote_hw_option.
+# shellcheck disable=SC2034
+coyote_hw_shift=0
+
+coyote_hw_options_help() {
+  cat >&2 <<'HELP'
+Board facts (looked up with --board, each overridable by flag or variable):
+  --board <name>           FPGA on this host in the site's board facts (COYOTE_NIX_BOARD)
+  --bdf <bdf>              PCI endpoint (FPGA_BDF)
+  --target-platform <p>    Coyote driver platform (TARGET_PLATFORM)
+  --part-hint <part>       device part substring (FPGA_PART_HINT)
+  --root-port <bdf>        PCIe port above the endpoint (FPGA_ROOT_PORT)
+  --rescan <method>        hot-reset rescan: endpoint or root-port (FPGA_NIX_HOT_RESET_RESCAN_METHOD)
+  --jtag-target <name>     JTAG target filter (FPGA_JTAG_TARGET)
+  --hw-server-port <port>  hw_server port (FPGA_NIX_HW_SERVER_PORT, COYOTE_NIX_HW_SERVER_PORT)
+  --uarts <devices>        the board's UARTs, space separated (COYOTE_NIX_UARTS)
+  --other-fpgas <list>     the host's other FPGAs, "bdf[=expected-driver] ..." (COYOTE_NIX_OTHER_FPGAS)
+HELP
+}
+
+# Parse one hardware option at "$@". Sets coyote_hw_shift to the number of
+# arguments used; returns 1 if "$1" is not a hardware option.
+# shellcheck disable=SC2034
+coyote_hw_option() {
+  local opt="$1" name="" entry fact value
+  coyote_hw_shift=0
+  case "$opt" in
+    --board | --board=*) name=board ;;
+    --*)
+      for entry in "${coyote_fact_table[@]}"; do
+        fact="${entry%%|*}"
+        if [ "$opt" = "--$fact" ] || [[ "$opt" == "--$fact="* ]]; then
+          name="$fact"
+          break
+        fi
+      done
+      ;;
+  esac
+  [ -n "$name" ] || return 1
+  if [[ "$opt" == *=* ]]; then
+    value="${opt#*=}"
+    coyote_hw_shift=1
+  else
+    if [ $# -lt 2 ]; then
+      echo "ERROR: $opt requires a value" >&2
+      exit 1
+    fi
+    value="$2"
+    coyote_hw_shift=2
+  fi
+  if [ -z "$value" ]; then
+    echo "ERROR: $opt requires a non-empty value" >&2
+    exit 1
+  fi
+  if [ "$name" = board ]; then
+    coyote_board_flag="$value"
+  else
+    coyote_fact_flag[$name]="$value"
+  fi
+}
+
+coyote_fact_source_of() {
+  printf '%s\n' "${coyote_fact_source[$1]:-unknown source}"
+}
+
+# Print "key<TAB>value" lines with the facts of board $1 on host $2.
+coyote_board_facts_lookup() {
+  local board="$1" host="$2" file="${COYOTE_NIX_BOARD_FACTS:-}" boards
+  if [ -z "$file" ] || [ ! -r "$file" ]; then
+    echo "ERROR: --board $board needs the site's board facts, but this tool has none" \
+      "(COYOTE_NIX_BOARD_FACTS)." >&2
+    return 1
+  fi
+  if ! jq -e --arg host "$host" --arg board "$board" \
+    '.[$host].fpgas[$board] | type == "object"' "$file" >/dev/null; then
+    boards="$(jq -r --arg host "$host" '(.[$host].fpgas // {}) | keys | join(", ")' "$file")"
+    echo "ERROR: the site's board facts have no FPGA $board on host $host" \
+      "(boards there: ${boards:-none}). Pass the facts explicitly instead." >&2
+    return 1
+  fi
+  jq -r --arg host "$host" --arg board "$board" '
+    .[$host].fpgas[$board] | to_entries[] |
+    if .key == "uarts" then
+      "uarts\t" + ([.value[] | .device + (if .role then "(" + .role + ")" else "" end)] | join(" "))
+    elif .key == "otherFpgas" then
+      "otherFpgas\t" + ([.value[] | .bdf + (if .expectedDriver then "=" + .expectedDriver else "" end)]
+        | join(" "))
+    elif (.value | type) == "string" or (.value | type) == "number" then
+      .key + "\t" + (.value | tostring)
+    else empty end' "$file"
+}
+
+# Resolve every fact: flag, then variable, then the board's looked-up fact.
+coyote_resolve_facts() {
+  local board="" board_source="" host="" origin="" entry fact vars key var value source
+  local -A looked=()
+  if [ -n "$coyote_board_flag" ]; then
+    board="$coyote_board_flag"
+    board_source="--board"
+  elif [ -n "${COYOTE_NIX_BOARD:-}" ]; then
+    board="$COYOTE_NIX_BOARD"
+    board_source="COYOTE_NIX_BOARD"
+  fi
+  if [ -n "$board" ]; then
+    host="$(current_host_name)"
+    origin="doctor-cluster-xilinx $host.$board"
+    while IFS=$'\t' read -r key value; do
+      [ -n "$key" ] && looked[$key]="$value"
+    done < <(coyote_board_facts_lookup "$board" "$host" || echo "lookup-failed")
+    if [ -n "${looked[lookup-failed]+x}" ]; then
+      exit 1
+    fi
+    if [ -n "${FDEV_NAME:-}" ] && [ "$FDEV_NAME" != "$board" ]; then
+      echo "Note: board $board ($board_source) replaces FDEV_NAME=$FDEV_NAME." >&2
+    fi
+    export FDEV_NAME="$board" COYOTE_NIX_BOARD="$board"
+  fi
+
+  for entry in "${coyote_fact_table[@]}"; do
+    IFS='|' read -r fact vars key <<<"$entry"
+    value=""
+    source=""
+    if [ -n "${coyote_fact_flag[$fact]:-}" ]; then
+      value="${coyote_fact_flag[$fact]}"
+      source="--$fact"
+    else
+      for var in $vars; do
+        if [ -n "${!var:-}" ]; then
+          value="${!var}"
+          source="$var"
+          break
+        fi
+      done
+    fi
+    if [ -n "${looked[$key]:-}" ]; then
+      if [ -z "$value" ]; then
+        value="${looked[$key]}"
+        source="$origin"
+      elif [ "$value" != "${looked[$key]}" ]; then
+        source="$source; $origin has ${looked[$key]}"
+      fi
+    fi
+    coyote_fact_value[$fact]="$value"
+    coyote_fact_source[$fact]="${source:-unset}"
+    if [ -n "$value" ]; then
+      export "${vars%% *}=$value"
+    fi
+  done
+
+  case "${coyote_fact_value[rescan]}" in
+    "" | endpoint | root-port) ;;
+    *)
+      echo "ERROR: unknown rescan method ${coyote_fact_value[rescan]} (endpoint or root-port)" >&2
+      exit 1
+      ;;
+  esac
+  if [ -n "${coyote_fact_value[hw-server-port]}" ] &&
+    [[ ! "${coyote_fact_value[hw-server-port]}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: invalid hw_server port: ${coyote_fact_value[hw-server-port]}" >&2
+    exit 1
+  fi
+
+  # A tool run by another hardware tool does not repeat the report.
+  if [ "${COYOTE_NIX_FACTS_REPORTED:-0}" != 1 ]; then
+    {
+      if [ -n "$board" ]; then
+        echo "Board facts for $board on $host ($board_source):"
+      else
+        echo "Board facts (no --board; from flags and variables):"
+      fi
+      for entry in "${coyote_fact_table[@]}"; do
+        fact="${entry%%|*}"
+        printf '  %-16s %-28s %s\n' "$fact" "${coyote_fact_value[$fact]:-(unset)}" \
+          "${coyote_fact_source[$fact]}"
+      done
+    } >&2
+    export COYOTE_NIX_FACTS_REPORTED=1
+  fi
 }

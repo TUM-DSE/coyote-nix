@@ -11,6 +11,9 @@
   # Declared vendor tool-data root for every Xilinx wrapper in this instance;
   # see fpga-nix's mkXilinxTools.
   toolDataOverlay ? null,
+  # The site's board facts per host, in the shape of doctor-cluster-xilinx's
+  # `hosts`. The hardware tools look them up with --board.
+  boardFacts ? null,
 }:
 let
   common = ../nix/tools/coyote-common.sh;
@@ -22,6 +25,12 @@ let
   host = fpgaNixLib.mkHostTools { inherit pkgs platforms; };
 
   coyoteRootValue = toString coyoteRoot;
+
+  boardFactsFile =
+    if boardFacts == null then
+      null
+    else
+      pkgs.writeText "coyote-board-facts.json" (builtins.toJSON boardFacts);
 
   mkTool =
     {
@@ -49,6 +58,7 @@ let
           boost
           which
           nix
+          jq
         ])
         ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
           pkgs.numactl
@@ -67,6 +77,9 @@ let
         if [ -z "''${COYOTE_NIX_NCURSES6_LIB:-}" ]; then
           export COYOTE_NIX_NCURSES6_LIB="${pkgs.ncurses6}/lib/libtinfo.so.6"
         fi
+        ${pkgs.lib.optionalString (boardFactsFile != null) ''
+          export COYOTE_NIX_BOARD_FACTS="''${COYOTE_NIX_BOARD_FACTS:-${boardFactsFile}}"
+        ''}
         ${body}
       '';
       meta = {
@@ -144,7 +157,17 @@ rec {
     body = builtins.readFile ../nix/tools/unload-driver.sh;
   };
 
-  inherit (host) hot-reset set-hugepages;
+  inherit (host) set-hugepages;
+
+  # fpga-nix's hot-reset, with the endpoint and rescan method from --board.
+  hot-reset = mkTool {
+    name = "hot-reset";
+    description = "PCIe hot reset of an FPGA's upstream port: hot-reset [--board NAME] [bdf]";
+    body = ''
+      fpga_nix_hot_reset=${host.hot-reset}/bin/hot-reset
+    ''
+    + builtins.readFile ../nix/tools/hot-reset.sh;
+  };
 
   insert-driver = mkTool {
     name = "insert-driver";

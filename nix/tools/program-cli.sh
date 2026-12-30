@@ -1,21 +1,41 @@
 usage() {
-  echo "Usage: program-cli image.bit|image.pdi" >&2
+  echo "Usage: program-cli [--board <name>] image.bit|image.pdi" >&2
   echo "Program an FPGA image with Vivado. Pass an image path explicitly, or set FPGA_BITSTREAM." >&2
+  coyote_hw_options_help
 }
 
-case "${1:-}" in
-  -h|--help)
-    usage
-    exit 0
-    ;;
-esac
+original_args=("$@")
+positional=()
+while [ $# -gt 0 ]; do
+  if coyote_hw_option "$@"; then
+    shift "${coyote_hw_shift:?}"
+    continue
+  fi
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    -*)
+      echo "ERROR: unknown option: $1" >&2
+      usage
+      exit 1
+      ;;
+    *)
+      positional+=("$1")
+      shift
+      ;;
+  esac
+done
+set -- "${positional[@]}"
 
 if [ $# -gt 1 ]; then
   usage
   exit 1
 fi
 
-activate_xilinx program-cli "$@"
+activate_xilinx program-cli "${original_args[@]}"
+coyote_resolve_facts
 
 project_root="$(resolve_project_root)"
 platform="${FDEV_NAME:-u280}"

@@ -9,7 +9,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     fpga-nix = {
-      url = "github:TUM-DSE/fpga-nix/2125133a0c010f1b2bd2dcaeceee806e7c483859";
+      # fpga-nix #2 (tool-data overlays) merged with #4 (hot-reset root-port
+      # rescan), branch integrate/tool-data-overlay-hot-reset. Repin to fpga-nix
+      # main once both are merged.
+      url = "github:TUM-DSE/fpga-nix/9e1b273a2b4ac7972de1615aa2015833eaeb883b";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
       inputs.fpgahog.follows = "fpgahog";
@@ -21,7 +24,9 @@
     };
     # The site whose Xilinx installation and boards the examples are built
     # for. Override it with `inputs.coyote-nix.inputs.site.follows`.
-    site.url = "github:TUM-DSE/doctor-cluster-xilinx";
+    # doctor-cluster-xilinx #15 (board facts: root port, rescan method, UARTs,
+    # other FPGAs; includes #14). Repin to its main once both are merged.
+    site.url = "github:TUM-DSE/doctor-cluster-xilinx/ebc5c54fb73a8c87f4202c27b69409b3ffeaa39c";
     coyoteDriver = {
       url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
       flake = false;
@@ -64,6 +69,7 @@
               inherit (args) pkgs;
               inherit coyoteRoot;
               inherit (args.site) xilinxShareRoot;
+              boardFacts = args.site.hosts or null;
             };
           }
           // args
@@ -75,6 +81,9 @@
             {
               fpgaNixLib = fpga-nix.lib;
               fpgahogPackage = fpgahog.packages.${args.pkgs.stdenv.hostPlatform.system}.default;
+              # The site input's facts; override the site with
+              # `inputs.coyote-nix.inputs.site.follows` or pass boardFacts.
+              boardFacts = site.lib.hosts or null;
             }
             // args
           );
@@ -1309,11 +1318,13 @@
                 pkgs.gnused
                 pkgs.gawk
                 pkgs.inetutils
+                pkgs.jq
               ];
             }
             ''
               python3 ${./.}/tests/driver-deployment.py ${./.}
               python3 ${./.}/tests/deploy-reservations.py ${./.}
+              python3 ${./.}/tests/hw-tools.py ${./.}
               touch "$out"
             '';
 

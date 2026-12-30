@@ -1,20 +1,44 @@
 usage() {
-  echo "Usage: FPGA_BDF=<endpoint> insert-driver [ko_path] [image_hint]" >&2
+  echo "Usage: insert-driver [--board <name> | --bdf <bdf>] [ko_path] [image_hint]" >&2
   echo "Insert the Coyote kernel driver. If ko_path is omitted, the active dev shell/package defaults are used." >&2
+  coyote_hw_options_help
 }
 
-case "${1:-}" in
-  -h|--help)
-    usage
-    exit 0
-    ;;
-esac
+positional=()
+while [ $# -gt 0 ]; do
+  if coyote_hw_option "$@"; then
+    shift "${coyote_hw_shift:?}"
+    continue
+  fi
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      positional+=("$@")
+      break
+      ;;
+    -*)
+      echo "ERROR: unknown option: $1" >&2
+      usage
+      exit 1
+      ;;
+    *)
+      positional+=("$1")
+      shift
+      ;;
+  esac
+done
+set -- "${positional[@]}"
 
 if [ $# -gt 2 ]; then
   usage
   exit 1
 fi
 
+coyote_resolve_facts
 coyote_endpoint_preflight
 
 target_platform="$(resolve_target_platform 2>/dev/null || true)"

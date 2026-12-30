@@ -99,7 +99,18 @@ run_step() {
   fi
 }
 
+usage() {
+  echo "Usage: deploy-hw [options] image.bit|image.pdi" >&2
+  echo "  --hog[=<expiry>]  Reserve this FPGA exclusively; default is no expiry. Keep on success, release new reservation on failure." >&2
+  echo "  -v|--verbose, -vv|--very-verbose, --timeout <sec>, --program-timeout <sec>, --program-cmd '<cmd ...>'" >&2
+  coyote_hw_options_help
+}
+
 while [ $# -gt 0 ]; do
+  if coyote_hw_option "$@"; then
+    shift "${coyote_hw_shift:?}"
+    continue
+  fi
   case "$1" in
     --hog)
       hog_enabled=1
@@ -148,8 +159,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      echo "  --hog[=<expiry>]  Reserve this FPGA exclusively; default is no expiry. Keep on success, release new reservation on failure." >&2
-      echo "Usage: deploy-hw [-v|--verbose] [-vv|--very-verbose] [--timeout <sec>] [--program-timeout <sec>] [--program-cmd '<cmd ...>'] image.bit|image.pdi" >&2
+      usage
       exit 0
       ;;
     --*)
@@ -159,7 +169,7 @@ while [ $# -gt 0 ]; do
     *)
       if [ -n "$image_arg" ]; then
         echo "ERROR: too many positional arguments" >&2
-        echo "Usage: deploy-hw [-v|--verbose] [-vv|--very-verbose] [--timeout <sec>] [--program-timeout <sec>] [--program-cmd '<cmd ...>'] image.bit|image.pdi" >&2
+        usage
         exit 1
       fi
       image_arg="$1"
@@ -168,6 +178,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+coyote_resolve_facts
 project_root="$(resolve_project_root)"
 platform="${FDEV_NAME:-u280}"
 
@@ -175,12 +186,12 @@ image="${image_arg:-${FPGA_BITSTREAM:-}}"
 
 if [ -z "$image" ]; then
   echo "ERROR: deploy-hw requires an explicit image path or FPGA_BITSTREAM." >&2
-  echo "Usage: deploy-hw [-v|--verbose] [-vv|--very-verbose] [--timeout <sec>] [--program-timeout <sec>] [--program-cmd '<cmd ...>'] image.bit|image.pdi" >&2
+  usage
   exit 1
 fi
 
 if [ -z "${FPGA_BDF:-}" ]; then
-  echo "ERROR: FPGA_BDF is required (set it to your device BDF)." >&2
+  echo "ERROR: no endpoint BDF: pass --board <name> or --bdf <bdf>, or set FPGA_BDF." >&2
   exit 1
 fi
 

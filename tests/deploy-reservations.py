@@ -55,7 +55,7 @@ elif action=='verify':
 else: raise AssertionError(action)
 path.write_text(json.dumps(state))
 PY''')
-        preamble = '''export DEPLOY_PID=$$
+        preamble = (ROOT/'nix/tools/coyote-common.sh').read_text() + '''export DEPLOY_PID=$$
 resolve_project_root() { echo "$FIXTURE"; }
 resolve_target_platform() { echo versal; }
 resolve_driver_package_name() { echo fixture; }

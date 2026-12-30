@@ -1,0 +1,249 @@
+"""Hardware tools at their command boundaries, on a fake sysfs with stub commands.
+
+Usage: python3 tests/hw-tools.py <repository-root>
+Like driver-deployment.py, the fixture relocates literal sysfs paths in copies
+of the tools. Commands that would change the host only log to "mutations".
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(sys.argv.pop(1)).resolve()
+V80 = "0000:81:00.0"
+V80_PORT = "0000:80:01.1"
+U280 = "0000:e1:00.0"
+U280_PORT = "0000:e0:03.1"
+V80_MODALIAS = "pci:v000010EEd0000B03Fsv000010EEsd00000000bc12sc00i00"
+V80_ALIAS = "pci:v000010EEd0000B03Fsv*sd*bc*sc*i*"
+VERSAL = "coyote_driver_versal"
+RUNNING = "6.18.69"
+
+FACTS = {
+    "rose": {
+        "defaultFpga": "u280",
+        "fpgas": {
+            "v80": {
+                "board": "v80",
+                "bdf": V80,
+                "targetPlatform": "versal",
+                "partHint": "xcv80",
+                "jtagTarget": "XFL1EZVSAG4SA",
+                "hwServerPort": "3122",
+                "rootPort": V80_PORT,
+                "rescanMethod": "root-port",
+                "uarts": [
+                    {"device": "/dev/serial/by-id/usb-Xilinx_A-V80-if01-port0"},
+                    {"device": "/dev/serial/by-id/usb-Xilinx_A-V80-if02-port0", "role": "uart0"},
+                ],
+                "otherFpgas": [{"name": "u280", "bdf": U280}],
+            },
+            "u280": {
+                "board": "u280",
+                "bdf": U280,
+                "rootPort": U280_PORT,
+                "otherFpgas": [{"name": "v80", "bdf": V80}],
+            },
+        },
+    },
+}
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.sys = self.root / "sys"
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.log = self.root / "mutations"
+        self.record = self.root / "record"
+        self.facts = self.root / "facts.json"
+        self.facts.write_text(json.dumps(FACTS))
+        self.endpoint = self.device(V80, V80_PORT, V80_MODALIAS)
+        self.device(U280, U280_PORT, "pci:v000010EEd0000913Fsv000010EEsd00000000bc12sc00i00")
+        self.ko = self.root / "coyote_driver_versal.ko"
+        self.ko.touch()
+        self.image = self.root / "cyt_top.pdi"
+        self.image.touch()
+        self.env = dict(
+            os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", FIXTURE=str(self.root),
+            LOG=str(self.log), RECORD=str(self.record), COYOTE_HOST_NAME="rose",
+            COYOTE_NIX_BOARD_FACTS=str(self.facts), NAME=VERSAL, ALIASES=V80_ALIAS,
+            VERMAGIC=f"{RUNNING} SMP preempt mod_unload ", RELEASE=RUNNING,
+            COYOTE_NIX_INSERT_DRIVER_READY_TIMEOUT_S="0")
+        for key in ("FPGA_BDF", "FDEV_NAME", "TARGET_PLATFORM", "COYOTE_NIX_TARGET_PLATFORM",
+                    "COYOTE_NIX_PLATFORM", "FPGA_PART_HINT", "FPGA_ROOT_PORT",
+                    "FPGA_NIX_HOT_RESET_RESCAN_METHOD", "FPGA_JTAG_TARGET",
+                    "FPGA_NIX_HW_SERVER_PORT", "COYOTE_NIX_HW_SERVER_PORT", "HW_SERVER_PORT",
+                    "COYOTE_NIX_UARTS", "COYOTE_NIX_OTHER_FPGAS", "COYOTE_NIX_BOARD",
+                    "COYOTE_DRIVER_ARGS", "COYOTE_DRIVER_KO", "IMAGE_HINT", "FPGA_BITSTREAM",
+                    "COYOTE_NIX_FACTS_REPORTED"):
+            self.env.pop(key, None)
+        common = (ROOT / "nix/tools/coyote-common.sh").read_text()
+        common += f'\nresolve_default_driver_ko_from_package() {{ echo "{self.ko}"; }}\n'
+        self.common = common
+        for tool in ("deploy-hw", "insert-driver", "unload-driver", "program-cli", "hot-reset"):
+            body = (ROOT / f"nix/tools/{tool}.sh").read_text()
+            prefix = ""
+            if tool == "hot-reset":
+                prefix = f'fpga_nix_hot_reset="{self.bin}/fpga-nix-hot-reset"\n'
+            if tool == "program-cli":
+                prefix = "export COYOTE_NIX_IN_XILINX_DEVSHELL=1\n"
+            self.script(tool, self.relocate(common + prefix + body))
+        self.script("modinfo", 'case "$2" in\nname) printf "%s\\n" "$NAME";;\n'
+                    'vermagic) printf "%s\\n" "$VERMAGIC";;\nalias) printf "%s\\n" "$ALIASES";;\nesac')
+        self.script("uname", 'printf "%s\\n" "$RELEASE"')
+        self.script("sudo", 'exec "$@"')
+        self.script("id", "echo 1000")
+        self.script("rmmod", '''echo "rmmod $*" >> "$LOG"
+for endpoint in "$FIXTURE/sys/bus/pci/drivers/$1"/????:??:??.?; do
+  [ -L "$endpoint" ] || continue
+  rm "$FIXTURE/sys/bus/pci/devices/${endpoint##*/}/driver" "$endpoint"
+done
+rm -rf "$FIXTURE/sys/module/$1"''')
+        self.script("insmod", '''echo "insmod $*" >> "$LOG"
+mkdir -p "$FIXTURE/sys/module/$NAME" "$FIXTURE/sys/bus/pci/drivers/$NAME"
+ln -s "$FIXTURE/sys/bus/pci/drivers/$NAME" "$FIXTURE/sys/bus/pci/devices/$FPGA_BDF/driver"
+ln -s "$FIXTURE/sys/bus/pci/devices/$FPGA_BDF" "$FIXTURE/sys/bus/pci/drivers/$NAME/$FPGA_BDF"''')
+        self.script("fpga-nix-hot-reset", '''echo "fpga-nix-hot-reset $*" >> "$LOG"
+${HOT_RESET_HOOK:-:}''')
+        self.script("program-fpga", '''echo "program-fpga $*" >> "$LOG"
+for var in FPGA_JTAG_TARGET FPGA_NIX_HW_SERVER_PORT FPGA_PART_HINT FDEV_NAME; do
+  echo "$var=${!var:-}" >> "$RECORD"
+done''')
+        self.script("set-hugepages", 'echo "set-hugepages $*" >> "$LOG"')
+
+    def relocate(self, text):
+        return text.replace("/sys/", f"{self.sys}/")
+
+    def device(self, bdf, port, modalias):
+        path = self.sys / "devices" / f"pci{port[:7]}" / port / bdf
+        path.mkdir(parents=True)
+        (path / "modalias").write_text(modalias + "\n")
+        (path / "vendor").write_text("0x10ee\n")
+        devices = self.sys / "bus/pci/devices"
+        devices.mkdir(parents=True, exist_ok=True)
+        (devices / bdf).symlink_to(path)
+        return devices / bdf
+
+    def bind(self, bdf, owner):
+        driver = self.sys / "bus/pci/drivers" / owner
+        driver.mkdir(parents=True, exist_ok=True)
+        endpoint = self.sys / "bus/pci/devices" / bdf
+        (endpoint / "driver").symlink_to(driver)
+        (driver / bdf).symlink_to(endpoint)
+        (self.sys / "module" / owner).mkdir(parents=True, exist_ok=True)
+
+    def binding(self, bdf):
+        link = self.sys / "bus/pci/devices" / bdf / "driver"
+        return link.resolve().name if link.is_symlink() else None
+
+    def script(self, name, body):
+        path = self.bin / name
+        path.write_text(f"#!{shutil.which('bash')}\nset -euo pipefail\n" + body + "\n")
+        path.chmod(0o755)
+
+    def run_tool(self, tool, *args, rc=0):
+        result = subprocess.run([str(self.bin / tool), *map(str, args)], env=self.env,
+                                text=True, capture_output=True, timeout=20)
+        output = result.stdout + result.stderr
+        if rc is None:
+            self.assertNotEqual(result.returncode, 0, output)
+        else:
+            self.assertEqual(result.returncode, rc, output)
+        return result
+
+    def mutations(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def recorded(self):
+        lines = self.record.read_text().splitlines() if self.record.exists() else []
+        return dict(line.split("=", 1) for line in lines)
+
+    def deploy(self, *args, rc=0):
+        return self.run_tool("deploy-hw", *args, self.image, rc=rc)
+
+
+class BoardFacts(Fixture):
+    def test_deploy_uses_the_boards_facts_and_reports_their_source(self):
+        result = self.deploy("--board", "v80")
+        self.assertEqual(self.mutations(), [
+            f"fpga-nix-hot-reset --rescan root-port {V80}",
+            f"program-fpga {self.image}",
+            f"fpga-nix-hot-reset --rescan root-port {V80}",
+            "set-hugepages ",
+            f"insmod {self.ko}",
+        ])
+        self.assertEqual(self.recorded(), {
+            "FPGA_JTAG_TARGET": "XFL1EZVSAG4SA", "FPGA_NIX_HW_SERVER_PORT": "3122",
+            "FPGA_PART_HINT": "xcv80", "FDEV_NAME": "v80"})
+        self.assertEqual(self.binding(V80), VERSAL)
+        self.assertIn("Board facts for v80 on rose (--board)", result.stderr)
+        for fact, value in (("bdf", V80), ("root-port", V80_PORT), ("rescan", "root-port"),
+                            ("uarts", "if02-port0(uart0)"), ("other-fpgas", U280)):
+            line = next(line for line in result.stderr.splitlines()
+                        if line.split()[:1] == [fact])
+            self.assertIn(value, line)
+            self.assertIn("doctor-cluster-xilinx rose.v80", line)
+
+    def test_explicit_values_win_and_the_difference_is_reported(self):
+        self.env["FPGA_JTAG_TARGET"] = "other-cable"
+        result = self.deploy("--board", "v80", "--rescan", "endpoint", "--hw-server-port=3125")
+        self.assertIn(f"fpga-nix-hot-reset --rescan endpoint {V80}", self.mutations())
+        self.assertEqual(self.recorded()["FPGA_JTAG_TARGET"], "other-cable")
+        self.assertEqual(self.recorded()["FPGA_NIX_HW_SERVER_PORT"], "3125")
+        rescan = next(line for line in result.stderr.splitlines() if line.split()[:1] == ["rescan"])
+        self.assertIn("--rescan; doctor-cluster-xilinx rose.v80 has root-port", rescan)
+        jtag = next(line for line in result.stderr.splitlines()
+                    if line.split()[:1] == ["jtag-target"])
+        self.assertIn("FPGA_JTAG_TARGET; doctor-cluster-xilinx rose.v80 has XFL1EZVSAG4SA", jtag)
+
+    def test_unknown_board_or_host_fails_before_any_change(self):
+        result = self.deploy("--board", "agilex7", rc=None)
+        self.assertIn("no FPGA agilex7 on host rose", result.stderr)
+        self.env["COYOTE_HOST_NAME"] = "clara"
+        self.deploy("--board", "v80", rc=None)
+        self.assertEqual(self.mutations(), [])
+
+    def test_without_facts_a_board_name_is_an_error(self):
+        self.env.pop("COYOTE_NIX_BOARD_FACTS")
+        self.deploy("--board", "v80", rc=None)
+        self.assertEqual(self.mutations(), [])
+
+    def test_wrong_root_port_stops_every_tool_before_any_change(self):
+        # A BDF that does not sit below the board's root port, as with a stale BDF fact.
+        for tool, args in (("deploy-hw", [self.image]), ("hot-reset", []),
+                           ("unload-driver", []), ("insert-driver", [self.ko])):
+            with self.subTest(tool=tool):
+                result = self.run_tool(tool, "--board", "v80", "--bdf", U280, *args, rc=None)
+                self.assertIn(f"not below root port {V80_PORT}", result.stderr)
+        self.assertEqual(self.mutations(), [])
+
+    def test_hot_reset_takes_the_endpoint_and_rescan_method_from_the_board(self):
+        self.run_tool("hot-reset", "--board", "v80")
+        self.assertEqual(self.mutations(), [f"fpga-nix-hot-reset --rescan root-port {V80}"])
+        self.log.unlink()
+        self.run_tool("hot-reset", "--board", "u280", "--no-root-port-retry")
+        self.assertEqual(self.mutations(), [f"fpga-nix-hot-reset --no-root-port-retry {U280}"])
+
+    def test_program_cli_takes_programming_facts_from_the_board(self):
+        self.run_tool("program-cli", "--board", "v80", self.image)
+        self.assertEqual(self.mutations(), [f"program-fpga {self.image}"])
+        self.assertEqual(self.recorded()["FPGA_JTAG_TARGET"], "XFL1EZVSAG4SA")
+        self.assertEqual(self.recorded()["FPGA_NIX_HW_SERVER_PORT"], "3122")
+
+    def test_without_a_board_the_environment_still_works(self):
+        self.env.update(FPGA_BDF=V80, TARGET_PLATFORM="versal")
+        result = self.deploy()
+        self.assertIn(f"fpga-nix-hot-reset {V80}", self.mutations())
+        self.assertIn("no --board", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
