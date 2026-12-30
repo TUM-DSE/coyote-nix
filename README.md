@@ -586,6 +586,12 @@ kernel, the current system's kernel and NixOS configuration revision where the h
 reports them, and the fixes: reboot into the current system's kernel, update
 doctor-cluster-config, or pass a driver built for the running kernel.
 
+From the first `hot-reset` until `insert-driver` has returned, `deploy-hw` holds the
+FPGA's root port runtime-active (`power/control=on`; the board's root port, or the
+endpoint's parent without `--board`) and then restores the previous value, also on
+failure or a signal. A suspended port reads `ffff` for the endpoint, which can then
+vanish or come back without its BARs.
+
 It is only for full-device programming. Do not pass a U280 application `.bin` to `deploy-hw`; unsupported image types are rejected during preflight before the driver is unloaded or any hardware action begins.
 
 ### Board facts
