@@ -1,20 +1,65 @@
 usage() {
-  echo "Usage: FPGA_BDF=<endpoint> insert-driver [ko_path] [image_hint]" >&2
-  echo "Insert the Coyote kernel driver. If ko_path is omitted, the active dev shell/package defaults are used." >&2
+  echo "Usage: insert-driver [--board <name> | --bdf <bdf>] [--driver <ko> | ko_path] [image_hint]" >&2
+  echo "Insert the Coyote kernel driver. If ko_path is omitted, COYOTE_DRIVER_KO or the active dev shell/package defaults are used." >&2
+  coyote_hw_options_help
 }
 
-case "${1:-}" in
-  -h|--help)
+positional=()
+driver_flag=""
+while [ $# -gt 0 ]; do
+  if coyote_hw_option "$@"; then
+    shift "${coyote_hw_shift:?}"
+    continue
+  fi
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --driver)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --driver requires a .ko path" >&2
+        exit 1
+      fi
+      driver_flag="$2"
+      shift 2
+      ;;
+    --driver=*)
+      driver_flag="${1#--driver=}"
+      shift
+      ;;
+    --)
+      shift
+      positional+=("$@")
+      break
+      ;;
+    -*)
+      echo "ERROR: unknown option: $1" >&2
+      usage
+      exit 1
+      ;;
+    *)
+      positional+=("$1")
+      shift
+      ;;
+  esac
+done
+# With --driver, the only positional argument is the image hint.
+if [ -n "$driver_flag" ]; then
+  if [ "${#positional[@]}" -gt 1 ]; then
     usage
-    exit 0
-    ;;
-esac
+    exit 1
+  fi
+  positional=("$driver_flag" "${positional[@]}")
+fi
+set -- "${positional[@]}"
 
 if [ $# -gt 2 ]; then
   usage
   exit 1
 fi
 
+coyote_resolve_facts
 coyote_endpoint_preflight
 
 target_platform="$(resolve_target_platform 2>/dev/null || true)"
@@ -25,18 +70,26 @@ fi
 
 default_driver_package=""
 ko_path=""
-if [ $# -ge 1 ]; then
+if [ -n "$driver_flag" ]; then
+  ko_path="$driver_flag"
+  coyote_driver_origin="--driver"
+elif [ $# -ge 1 ]; then
   ko_path="$1"
+  coyote_driver_origin="argument"
+elif [ -n "${COYOTE_DRIVER_KO:-}" ]; then
+  ko_path="$COYOTE_DRIVER_KO"
+  coyote_driver_origin="COYOTE_DRIVER_KO"
 else
   default_driver_package="$(resolve_driver_package_name "$target_platform" 2>/dev/null || true)"
   if [ -n "$default_driver_package" ]; then
     ko_path="$(resolve_default_driver_ko_from_package "$target_platform" 2>/dev/null || true)"
   fi
+  coyote_driver_origin="package ${default_driver_package:-unknown}"
 fi
 
 image_hint="${2:-${IMAGE_HINT:-}}"
 if [ ! -f "$ko_path" ]; then
-  echo "ERROR: driver module not found: $ko_path" >&2
+  echo "ERROR: driver module not found: ${ko_path:-(none)} ($coyote_driver_origin)" >&2
   if [ -n "$default_driver_package" ]; then
     echo "Default driver package checked: $default_driver_package" >&2
   fi
@@ -94,13 +147,23 @@ if [ "$mode" = "network" ]; then
   fi
   if [[ "$image_hint" == *"tcp"* ]]; then
     echo "TCP bitstream."
-    sudo modprobe ice 2>/dev/null || true
-    sleep 2
+    if [ "${coyote_dry_run:-0}" = 1 ]; then
+      coyote_would_run sudo modprobe ice
+    else
+      sudo modprobe ice 2>/dev/null || true
+      sleep 2
+    fi
   else
     echo "RDMA bitstream."
   fi
 else
   echo "Host bitstream."
+fi
+
+if [ "${coyote_dry_run:-0}" = 1 ]; then
+  # shellcheck disable=SC2086
+  coyote_would_run sudo insmod "$ko_path" $driver_args
+  exit 0
 fi
 
 # insmod registers the driver's PCI aliases kernel-wide: other matching unbound

@@ -1,18 +1,35 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: FPGA_BDF=<endpoint> unload-driver" >&2
+  echo "Usage: unload-driver [--board <name> | --bdf <bdf>]" >&2
   echo "Unload the selected endpoint's supported Coyote driver only when it serves no other endpoint." >&2
+  coyote_hw_options_help
 }
 
-case "${1:-}" in
-  -h|--help) usage; exit 0 ;;
-esac
-if [ $# -gt 0 ]; then usage; exit 1; fi
+while [ $# -gt 0 ]; do
+  if coyote_hw_option "$@"; then
+    shift "${coyote_hw_shift:?}"
+    continue
+  fi
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    *) usage; exit 1 ;;
+  esac
+done
+coyote_resolve_facts
 
 coyote_unload_preflight
 # An unbound endpoint grants no authority to unload any module.
-[ -n "$current_module" ] || exit 0
+if [ -z "$current_module" ]; then
+  [ "${coyote_dry_run:-0}" = 0 ] || echo "Dry run: no Coyote driver is bound to $FPGA_BDF; nothing to unload."
+  exit 0
+fi
+if [ "${coyote_dry_run:-0}" = 1 ]; then
+  if coyote_driver_loaded "$current_module"; then
+    coyote_would_run sudo rmmod "$current_module"
+  fi
+  exit 0
+fi
 
 run_as_root() {
   if [ "$(id -u)" -eq 0 ]; then

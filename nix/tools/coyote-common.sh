@@ -38,6 +38,25 @@ coyote_endpoint_preflight() {
     echo "ERROR: selected endpoint $FPGA_BDF belongs to another driver: $owner" >&2
     return 1
   fi
+  coyote_root_port_preflight
+}
+
+# A known root port must be the endpoint's parent. Otherwise the BDF or the
+# root port is wrong, and resetting the port would hit some other device.
+coyote_root_port_preflight() {
+  local expected actual
+  [ -n "${FPGA_ROOT_PORT:-}" ] || return 0
+  expected="$(coyote_normalize_bdf "$FPGA_ROOT_PORT" 2>/dev/null)" || {
+    echo "ERROR: invalid root port: $FPGA_ROOT_PORT" >&2
+    return 1
+  }
+  actual="$(readlink -f "/sys/bus/pci/devices/$FPGA_BDF")" || return 1
+  actual="$(basename "$(dirname "$actual")")"
+  if [ "$actual" != "$expected" ]; then
+    echo "ERROR: endpoint $FPGA_BDF sits below $actual, not below root port $expected" \
+      "($(coyote_fact_source_of root-port)). The BDF or the root port is wrong." >&2
+    return 1
+  fi
 }
 
 coyote_driver_loaded() {
@@ -83,7 +102,7 @@ coyote_driver_preflight() {
     return 1
   fi
   if [ "$release" != "$running" ]; then
-    echo "ERROR: module kernel $release does not match running kernel $running." >&2
+    coyote_kernel_mismatch "$ko" "$release" "$running"
     return 1
   fi
   coyote_endpoint_preflight || return 1
@@ -96,6 +115,38 @@ coyote_driver_preflight() {
     echo "ERROR: requested module $requested_module is already loaded outside the selected binding." >&2
     return 1
   fi
+}
+
+# Where the driver module came from, for messages: set by the tools.
+coyote_driver_origin="${coyote_driver_origin:-}"
+
+# Say what is wrong and what to do when a module was built for another kernel.
+coyote_kernel_mismatch() {
+  local ko="$1" release="$2" running="$3" configured="" path version="" revision=""
+  for path in /run/current-system/kernel-modules/lib/modules/*; do
+    [ -d "$path" ] && configured="${path##*/}"
+  done
+  if command -v nixos-version >/dev/null 2>&1; then
+    version="$(nixos-version 2>/dev/null || true)"
+    revision="$(nixos-version --configuration-revision 2>/dev/null || true)"
+  fi
+  {
+    echo "ERROR: the driver module was built for kernel $release, but this host runs $running."
+    echo "  module:          $ko${coyote_driver_origin:+ ($coyote_driver_origin)}"
+    echo "  running kernel:  $running"
+    if [ -n "$configured" ]; then
+      echo "  current system:  kernel $configured (/run/current-system)"
+    fi
+    if [ -n "$version" ]; then
+      echo "  NixOS:           $version, configuration revision ${revision:-not recorded}"
+    fi
+    echo "Fix one of:"
+    if [ -n "$configured" ] && [ "$configured" != "$running" ]; then
+      echo "  - reboot into the current system's kernel $configured"
+    fi
+    echo "  - update doctor-cluster-config so the site's driver package is built for $running"
+    echo "  - pass a driver built for $running: --driver <ko> or COYOTE_DRIVER_KO=<ko>"
+  } >&2
 }
 
 coyote_module_alias_preflight() {
@@ -377,4 +428,406 @@ activate_xilinx() {
   fi
 
   exec nix develop "$flake_ref#$shell_name" -c env COYOTE_NIX_IN_XILINX_DEVSHELL=1 "$cmd" "$@"
+}
+
+# Board facts and the hardware options every hardware tool takes.
+#
+# With --board <name> (or COYOTE_NIX_BOARD) a tool looks up the facts of that
+# FPGA on this host (COYOTE_HOST_NAME or the short host name) in the site's
+# board facts, a JSON file of doctor-cluster-xilinx's `hosts` that mkTools
+# writes and passes as COYOTE_NIX_BOARD_FACTS. Every fact can be set
+# separately by flag or environment variable, and an explicit value wins over
+# the looked-up one. Resolved values are exported under the first variable
+# name, so the tools a tool runs see the same values.
+#
+# Each entry: fact name (also the flag name), variables, JSON key.
+coyote_fact_table=(
+  "bdf|FPGA_BDF|bdf"
+  "target-platform|TARGET_PLATFORM COYOTE_NIX_TARGET_PLATFORM|targetPlatform"
+  "part-hint|FPGA_PART_HINT|partHint"
+  "root-port|FPGA_ROOT_PORT|rootPort"
+  "rescan|FPGA_NIX_HOT_RESET_RESCAN_METHOD|rescanMethod"
+  "jtag-target|FPGA_JTAG_TARGET|jtagTarget"
+  "hw-server-port|FPGA_NIX_HW_SERVER_PORT COYOTE_NIX_HW_SERVER_PORT HW_SERVER_PORT|hwServerPort"
+  "uarts|COYOTE_NIX_UARTS|uarts"
+  "other-fpgas|COYOTE_NIX_OTHER_FPGAS|otherFpgas"
+)
+declare -gA coyote_fact_flag=() coyote_fact_value=() coyote_fact_source=()
+coyote_board_flag=""
+# With --dry-run, a tool runs its read-only checks and prints the commands that
+# would change the host or the board instead of running them.
+coyote_dry_run=0
+# Read by the tools after coyote_hw_option.
+# shellcheck disable=SC2034
+coyote_hw_shift=0
+
+coyote_hw_options_help() {
+  cat >&2 <<'HELP'
+  --dry-run                run the read-only checks and print the commands that would change
+                           the host or the board, without running them
+Board facts (looked up with --board, each overridable by flag or variable):
+  --board <name>           FPGA on this host in the site's board facts (COYOTE_NIX_BOARD)
+  --bdf <bdf>              PCI endpoint (FPGA_BDF)
+  --target-platform <p>    Coyote driver platform (TARGET_PLATFORM)
+  --part-hint <part>       device part substring (FPGA_PART_HINT)
+  --root-port <bdf>        PCIe port above the endpoint (FPGA_ROOT_PORT)
+  --rescan <method>        hot-reset rescan: endpoint or root-port (FPGA_NIX_HOT_RESET_RESCAN_METHOD)
+  --jtag-target <name>     JTAG target filter (FPGA_JTAG_TARGET)
+  --hw-server-port <port>  hw_server port (FPGA_NIX_HW_SERVER_PORT, COYOTE_NIX_HW_SERVER_PORT)
+  --uarts <devices>        the board's UARTs, space separated (COYOTE_NIX_UARTS)
+  --other-fpgas <list>     the host's other FPGAs, "bdf[=expected-driver] ..." (COYOTE_NIX_OTHER_FPGAS)
+HELP
+}
+
+# Parse one hardware option at "$@". Sets coyote_hw_shift to the number of
+# arguments used; returns 1 if "$1" is not a hardware option.
+# shellcheck disable=SC2034
+coyote_hw_option() {
+  local opt="$1" name="" entry fact value
+  coyote_hw_shift=0
+  case "$opt" in
+    --dry-run)
+      coyote_dry_run=1
+      coyote_hw_shift=1
+      return 0
+      ;;
+    --board | --board=*) name=board ;;
+    --*)
+      for entry in "${coyote_fact_table[@]}"; do
+        fact="${entry%%|*}"
+        if [ "$opt" = "--$fact" ] || [[ "$opt" == "--$fact="* ]]; then
+          name="$fact"
+          break
+        fi
+      done
+      ;;
+  esac
+  [ -n "$name" ] || return 1
+  if [[ "$opt" == *=* ]]; then
+    value="${opt#*=}"
+    coyote_hw_shift=1
+  else
+    if [ $# -lt 2 ]; then
+      echo "ERROR: $opt requires a value" >&2
+      exit 1
+    fi
+    value="$2"
+    coyote_hw_shift=2
+  fi
+  if [ -z "$value" ]; then
+    echo "ERROR: $opt requires a non-empty value" >&2
+    exit 1
+  fi
+  if [ "$name" = board ]; then
+    coyote_board_flag="$value"
+  else
+    coyote_fact_flag[$name]="$value"
+  fi
+}
+
+coyote_fact_source_of() {
+  printf '%s\n' "${coyote_fact_source[$1]:-unknown source}"
+}
+
+# Print "key<TAB>value" lines with the facts of board $1 on host $2.
+coyote_board_facts_lookup() {
+  local board="$1" host="$2" file="${COYOTE_NIX_BOARD_FACTS:-}" boards
+  if [ -z "$file" ] || [ ! -r "$file" ]; then
+    echo "ERROR: --board $board needs the site's board facts, but this tool has none" \
+      "(COYOTE_NIX_BOARD_FACTS)." >&2
+    return 1
+  fi
+  if ! jq -e --arg host "$host" --arg board "$board" \
+    '.[$host].fpgas[$board] | type == "object"' "$file" >/dev/null; then
+    boards="$(jq -r --arg host "$host" '(.[$host].fpgas // {}) | keys | join(", ")' "$file")"
+    echo "ERROR: the site's board facts have no FPGA $board on host $host" \
+      "(boards there: ${boards:-none}). Pass the facts explicitly instead." >&2
+    return 1
+  fi
+  jq -r --arg host "$host" --arg board "$board" '
+    .[$host].fpgas[$board] | to_entries[] |
+    if .key == "uarts" then
+      "uarts\t" + ([.value[] | .device + (if .role then "(" + .role + ")" else "" end)] | join(" "))
+    elif .key == "otherFpgas" then
+      "otherFpgas\t" + ([.value[] | .bdf + (if .expectedDriver then "=" + .expectedDriver else "" end)]
+        | join(" "))
+    elif (.value | type) == "string" or (.value | type) == "number" then
+      .key + "\t" + (.value | tostring)
+    else empty end' "$file"
+}
+
+# Resolve every fact: flag, then variable, then the board's looked-up fact.
+coyote_resolve_facts() {
+  local board="" board_source="" host="" origin="" entry fact vars key var value source
+  local -A looked=()
+  if [ -n "$coyote_board_flag" ]; then
+    board="$coyote_board_flag"
+    board_source="--board"
+  elif [ -n "${COYOTE_NIX_BOARD:-}" ]; then
+    board="$COYOTE_NIX_BOARD"
+    board_source="COYOTE_NIX_BOARD"
+  fi
+  if [ -n "$board" ]; then
+    host="$(current_host_name)"
+    origin="doctor-cluster-xilinx $host.$board"
+    while IFS=$'\t' read -r key value; do
+      [ -n "$key" ] && looked[$key]="$value"
+    done < <(coyote_board_facts_lookup "$board" "$host" || echo "lookup-failed")
+    if [ -n "${looked[lookup-failed]+x}" ]; then
+      exit 1
+    fi
+    if [ -n "${FDEV_NAME:-}" ] && [ "$FDEV_NAME" != "$board" ]; then
+      echo "Note: board $board ($board_source) replaces FDEV_NAME=$FDEV_NAME." >&2
+    fi
+    export FDEV_NAME="$board" COYOTE_NIX_BOARD="$board"
+  fi
+
+  for entry in "${coyote_fact_table[@]}"; do
+    IFS='|' read -r fact vars key <<<"$entry"
+    value=""
+    source=""
+    if [ -n "${coyote_fact_flag[$fact]:-}" ]; then
+      value="${coyote_fact_flag[$fact]}"
+      source="--$fact"
+    else
+      for var in $vars; do
+        if [ -n "${!var:-}" ]; then
+          value="${!var}"
+          source="$var"
+          break
+        fi
+      done
+    fi
+    if [ -n "${looked[$key]:-}" ]; then
+      if [ -z "$value" ]; then
+        value="${looked[$key]}"
+        source="$origin"
+      elif [ "$value" != "${looked[$key]}" ]; then
+        source="$source; $origin has ${looked[$key]}"
+      fi
+    fi
+    coyote_fact_value[$fact]="$value"
+    coyote_fact_source[$fact]="${source:-unset}"
+    if [ -n "$value" ]; then
+      export "${vars%% *}=$value"
+    fi
+  done
+
+  case "${coyote_fact_value[rescan]}" in
+    "" | endpoint | root-port) ;;
+    *)
+      echo "ERROR: unknown rescan method ${coyote_fact_value[rescan]} (endpoint or root-port)" >&2
+      exit 1
+      ;;
+  esac
+  if [ -n "${coyote_fact_value[hw-server-port]}" ] &&
+    [[ ! "${coyote_fact_value[hw-server-port]}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: invalid hw_server port: ${coyote_fact_value[hw-server-port]}" >&2
+    exit 1
+  fi
+
+  # A tool run by another hardware tool does not repeat the report.
+  if [ "${COYOTE_NIX_FACTS_REPORTED:-0}" != 1 ]; then
+    {
+      if [ -n "$board" ]; then
+        echo "Board facts for $board on $host ($board_source):"
+      else
+        echo "Board facts (no --board; from flags and variables):"
+      fi
+      for entry in "${coyote_fact_table[@]}"; do
+        fact="${entry%%|*}"
+        printf '  %-16s %-28s %s\n' "$fact" "${coyote_fact_value[$fact]:-(unset)}" \
+          "${coyote_fact_source[$fact]}"
+      done
+    } >&2
+    export COYOTE_NIX_FACTS_REPORTED=1
+  fi
+}
+
+# After a PCI rescan, Linux binds any loaded driver whose IDs match the
+# rediscovered functions, so a rescan can hand our board, or another FPGA, to
+# someone else's driver. The tools record the other FPGAs' bindings first and
+# check both after every rescan and after insmod. They never unbind a driver.
+
+# The other FPGAs: those in the board facts (other-fpgas) and every other
+# function of an FPGA vendor outside the selected endpoint's slot.
+coyote_other_fpgas() {
+  local entry bdf path vendor slot="${FPGA_BDF%.*}"
+  local -A seen=()
+  for entry in ${coyote_fact_value[other-fpgas]:-${COYOTE_NIX_OTHER_FPGAS:-}}; do
+    bdf="$(coyote_normalize_bdf "${entry%%=*}")" || return 1
+    [ -z "${seen[$bdf]:-}" ] || continue
+    seen[$bdf]=1
+    printf '%s\n' "$bdf"
+  done
+  for path in /sys/bus/pci/devices/*; do
+    [ -r "$path/vendor" ] || continue
+    vendor="$(<"$path/vendor")"
+    case "$vendor" in
+      0x10ee | 0x1172) ;;
+      *) continue ;;
+    esac
+    bdf="${path##*/}"
+    [ "${bdf%.*}" != "$slot" ] || continue
+    [ -z "${seen[$bdf]:-}" ] || continue
+    seen[$bdf]=1
+    printf '%s\n' "$bdf"
+  done
+}
+
+# One "bdf binding" line per other FPGA; the binding is a driver, none or absent.
+coyote_other_fpga_bindings() {
+  local bdf owner
+  while IFS= read -r bdf; do
+    [ -n "$bdf" ] || continue
+    if [ ! -e "/sys/bus/pci/devices/$bdf" ]; then
+      owner=absent
+    else
+      owner="$(coyote_bound_driver "$bdf")"
+    fi
+    printf '%s %s\n' "$bdf" "${owner:-none}"
+  done < <(coyote_other_fpgas)
+}
+
+coyote_other_fpgas_before=""
+coyote_record_other_fpgas() {
+  local entry bdf expected line
+  coyote_other_fpgas_before="$(coyote_other_fpga_bindings)" || return 1
+  if [ -z "$coyote_other_fpgas_before" ]; then
+    echo "Other FPGAs on this host: none found." >&2
+    return 0
+  fi
+  echo "Other FPGAs on this host, before:" >&2
+  while IFS= read -r line; do
+    echo "  $line" >&2
+  done <<<"$coyote_other_fpgas_before"
+  for entry in ${coyote_fact_value[other-fpgas]:-${COYOTE_NIX_OTHER_FPGAS:-}}; do
+    [[ "$entry" == *=* ]] || continue
+    bdf="$(coyote_normalize_bdf "${entry%%=*}")" || return 1
+    expected="${entry#*=}"
+    line="$(grep "^$bdf " <<<"$coyote_other_fpgas_before" || true)"
+    if [ "${line#* }" != "$expected" ]; then
+      echo "Note: $bdf is ${line#* }, but the board facts expect $expected." >&2
+    fi
+  done
+}
+
+# Fail if another FPGA's binding changed since coyote_record_other_fpgas.
+coyote_check_other_fpgas() {
+  local label="$1" now
+  now="$(coyote_other_fpga_bindings)" || return 1
+  if [ "$now" != "$coyote_other_fpgas_before" ]; then
+    {
+      echo "ERROR: other FPGAs' bindings changed after $label. Leaving them as they are."
+      echo "  before:"
+      echo "    ${coyote_other_fpgas_before//$'\n'/$'\n'    }"
+      echo "  after:"
+      echo "    ${now//$'\n'/$'\n'    }"
+    } >&2
+    return 1
+  fi
+  if [ -n "$now" ]; then
+    echo "Other FPGAs after $label: unchanged." >&2
+  fi
+}
+
+# After a rescan the endpoint must be unbound or bound to the Coyote driver
+# being loaded ($2; any supported Coyote module if empty; none if "-").
+coyote_post_rescan_check() {
+  local label="$1" allowed="${2:-}" owner expected
+  if [ ! -e "/sys/bus/pci/devices/$FPGA_BDF" ]; then
+    echo "ERROR: endpoint $FPGA_BDF is absent after $label." >&2
+    return 1
+  fi
+  owner="$(coyote_bound_driver "$FPGA_BDF")"
+  case "$allowed" in
+    "") expected="unbound or a Coyote driver" ;;
+    -) expected="unbound" ;;
+    *) expected="unbound or $allowed" ;;
+  esac
+  if [ -n "$owner" ] && { [ "$allowed" = - ] ||
+    { [ -n "$allowed" ] && [ "$owner" != "$allowed" ]; } ||
+    { [ -z "$allowed" ] && ! coyote_supported_module "$owner"; }; }; then
+    echo "ERROR: after $label, $FPGA_BDF is bound to $owner, not $expected." \
+      "Stopping without unbinding it." >&2
+    return 1
+  fi
+  echo "Endpoint $FPGA_BDF after $label: ${owner:-unbound}." >&2
+  coyote_check_other_fpgas "$label"
+}
+
+# Print a command that a dry run does not run.
+coyote_would_run() {
+  local text
+  printf -v text '%q ' "$@"
+  echo "would run: ${text% }"
+}
+
+# The PCIe port directly above the selected endpoint.
+coyote_parent_port() {
+  local path
+  path="$(readlink -f "/sys/bus/pci/devices/$FPGA_BDF")" || return 1
+  basename "$(dirname "$path")"
+}
+
+# fpga-nix's hot-reset arguments for the selected endpoint.
+coyote_hot_reset_args() {
+  if [ -n "${coyote_fact_value[rescan]:-${FPGA_NIX_HOT_RESET_RESCAN_METHOD:-}}" ]; then
+    printf '%s\n' --rescan "${coyote_fact_value[rescan]:-$FPGA_NIX_HOT_RESET_RESCAN_METHOD}"
+  fi
+}
+
+# FPGA claims through fpgahog's token-owned reservations.
+coyote_fpgahog_binary() {
+  command -v fpgahog || {
+    echo "ERROR: claiming the FPGA needs fpgahog on PATH (deploy-hw: or pass --no-claim)." >&2
+    return 1
+  }
+}
+
+# Sets hog_binary and hog_command (sudo unless root).
+coyote_fpgahog_setup() {
+  hog_binary="$(coyote_fpgahog_binary)" || return 1
+  if [ "$EUID" -eq 0 ]; then
+    hog_command=("$hog_binary")
+  else
+    # Authenticate first: a cleanup must never wait for a password.
+    sudo -v
+    hog_command=(sudo -n "$hog_binary")
+  fi
+}
+
+# Acquire an exclusive claim on FPGA_BDF with token $1 and expiry $2. Sets
+# coyote_claim_state to created or reused and coyote_claim_receipt.
+coyote_acquire_claim() {
+  local token="$1" expiry="$2" receipt rc release_binary
+  if receipt="$("${hog_command[@]}" reservation acquire --bdf "$FPGA_BDF" --token "$token" \
+    --expiry "$expiry")"; then
+    printf -v release_binary '%q' "$hog_binary"
+    receipt="${receipt//sudo fpgahog/sudo $release_binary}"
+    printf '%s\n' "$receipt"
+  else
+    rc=$?
+    printf '%s\n' "$receipt" >&2
+    return "$rc"
+  fi
+  # fpgahog reuses an exclusive claim the caller already holds. Its output may
+  # start with maintenance messages, so look for the receipt line.
+  # shellcheck disable=SC2034
+  if grep -q '^Reusing reservation ' <<<"$receipt"; then
+    coyote_claim_state=reused
+  else
+    coyote_claim_state=created
+  fi
+  # shellcheck disable=SC2034
+  coyote_claim_receipt="$receipt"
+}
+
+# Release only the claim created with token $1.
+coyote_release_claim() {
+  if ! "${hog_command[@]}" reservation release --token "$1"; then
+    echo "ERROR: releasing the claim failed. Recover with:" >&2
+    printf '  sudo %q reservation release --token %q\n' "$hog_binary" "$1" >&2
+    return 1
+  fi
 }

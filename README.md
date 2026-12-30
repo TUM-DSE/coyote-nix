@@ -11,8 +11,9 @@ This repository provides generic Coyote/Xilinx/Nix mechanics that can be shared 
 coyote-nix builds on [fpga-nix](https://github.com/TUM-DSE/fpga-nix), the
 vendor-neutral base layer. The Xilinx tool wrappers (`vivado`, `hw_server`,
 `vitis_hls`, Bootgen, XSDB, the Arm R5 toolchain), JTAG programming,
-`hot-reset` and `set-hugepages` come from fpga-nix. `mkTools` still exposes them
-under the same attribute names, and `program-cli` is a Coyote layer over
+`hot-reset` and `set-hugepages` come from fpga-nix; coyote-nix's `hot-reset`
+runs fpga-nix's with the endpoint and rescan method from the board facts. `mkTools`
+still exposes them under the same attribute names, and `program-cli` is a Coyote layer over
 fpga-nix's `program-fpga`.
 
 The flake supplies `fpga-nix.lib` to `mkTools`. Direct importers of `./lib` must
@@ -160,28 +161,57 @@ Coyote checkout and `examples` to build a subset.
 The flake pins `github:taugoust/fpgahog` and includes its runtime package in the
 repository's default development shell and shells created by the flake's
 `lib.mkCoyoteDevShell`. This only makes `fpgahog` available; entering a shell
-never claims hardware or changes device permissions. Claims remain explicit.
+never claims hardware or changes device permissions.
 
-`deploy-hw --hog image.pdi` acquires an exclusive reservation for `FPGA_BDF`
-with no expiry; `--hog=4h` (or `--hog='<future date>'`) sets an expiry. Acquisition
-is atomic and uses the FPGA inventory configured in `fpgahog`, not a guessed
-board alias. Conflicts identify the owner and stop before hardware operations.
-After successful deployment the reservation remains and a release command is
-printed. Existing exclusive reservations belonging to the caller are reused
-without changing their expiry.
+`claim` (in the Xilinx dev shells, and `nix run .#claim`) claims an FPGA
+exclusively with no expiry, for example for several deployments in a row:
 
-On failure, including handled INT/TERM/HUP signals, deployment releases only
-its newly created reservation. It never releases a reused reservation. After
-driver insertion it reapplies and verifies enforcement. Missing configured
-nodes/cables or failed enforcement fail the deployment. Without `--hog`, the
-existing deployment behavior is unchanged.
+```sh
+token="$(claim --board v80)"      # or --bdf <bdf>; --expiry 4h for a timed claim
+deploy-hw --board v80 shell.pdi
+deploy-hw --board v80 baseline.pdi
+claim --release --token "$token"
+```
+
+The token is printed on stdout as one line and the release command on stderr.
+If you already hold the FPGA, `claim` claims nothing new and prints no token.
+`claim release --token <uuid>` (or `claim --release --token <uuid>`) releases
+only the claim created with that token. `claim status --board <name>` prints
+`alias=`, `bdf=`, then a `holder=` (a user, or `free`) and `token=` line per
+claim; the token is empty for a claim made without one, such as a plain
+`fpgahog claim`.
+
+`deploy-hw` claims the FPGA before changing anything:
+
+- If you already hold an exclusive claim on it (for example from `claim`),
+  `deploy-hw` uses it and leaves it alone, also on failure and with `--release`.
+- Otherwise it claims it (expiry `--claim-expiry <e>`, default never; `--hog[=<e>]`
+  is the older spelling). It keeps the claim on success and prints a release
+  command, and releases it on failure, including handled INT/TERM/HUP signals.
+  `--release` also releases it on success.
+- `--no-claim` skips claiming.
+
+`deploy-hw --no-driver` stops after programming, rediscovery and hugepages,
+before `insmod`; the endpoint must stay unbound after each rescan. The caller can
+run its own checks and then load the driver with
+`insert-driver --board <name> --driver <ko>`. A claim is kept as usual, but its
+enforcement is verified only once the driver has created the device nodes:
+run `sudo fpgahog reservation verify --bdf <bdf>` after loading it.
+
+Ownership is the fpgahog token: `deploy-hw` and `claim --release` release only
+the claim created with their token, never a reused one. Acquisition is atomic,
+uses the FPGA inventory configured in `fpgahog` (matched by BDF, not a guessed
+alias), and stops before any hardware operation if someone else holds the FPGA
+or the host, naming the owner. A board without a driver may lack its device
+nodes when it is claimed; after driver insertion `deploy-hw` reapplies and
+verifies enforcement, and missing nodes or cables then fail the deployment.
 
 Reservation operations use `sudo` unless already root. Authentication is
 requested before acquisition; cleanup is non-interactive. If privileges expire
 or cleanup otherwise fails, an explicit recovery command is printed. SIGKILL,
 power loss, or a host crash cannot run shell cleanup; use the printed release
 command (or the reservation token in `fpgahog status --verbose`) to recover.
-This opt-in flag does not prevent root from bypassing reservations.
+Claims do not prevent root from bypassing them.
 
 Consumers receive the tool after updating their `coyote-nix` input pin. The
 builder accepts `fpgahogPackage` to override the package, or `null` to omit it.
@@ -582,9 +612,69 @@ set-hugepages
 insert-driver [driver.ko] image.bit|image.pdi
 ```
 
+The driver module defaults to the site's driver package for this host
+(`nix build <project>#coyote-driver-<platform>-<host>`, built for the kernel in the
+pinned doctor-cluster-config). `deploy-hw --driver <ko>` or `COYOTE_DRIVER_KO=<ko>`
+uses an explicit module instead and skips the package lookup; `insert-driver`
+takes it as its first argument or from `COYOTE_DRIVER_KO`. The module's kernel
+release must match the running kernel either way. On a mismatch, the tools stop
+before changing anything and print the module and where it came from, the running
+kernel, the current system's kernel and NixOS configuration revision where the host
+reports them, and the fixes: reboot into the current system's kernel, update
+doctor-cluster-config, or pass a driver built for the running kernel.
+
+`--dry-run` (on `deploy-hw`, `insert-driver`, `unload-driver`, `program-cli` and
+`hot-reset`) runs the tool's read-only checks (arguments, image kind, driver
+vermagic and aliases, endpoint, root port and bindings) and prints every command
+that would change the host or the board (claim, `rmmod`, the root port's
+`power/control`, hot reset and rescan, programming, hugepages, `insmod`) without running it. It fails where a real run
+would fail. fpga-nix's `hot-reset` has no dry run, so its own reset-domain checks
+run only in a real run; the dry run prints the command and checks that the
+endpoint is unbound. `program-cli --dry-run` does not enter the Xilinx dev shell.
+
+From the first `hot-reset` until `insert-driver` has returned (with `--no-driver`,
+until the hugepages are set), `deploy-hw` holds the FPGA's root port runtime-active
+(`power/control=on`; the board's root port, or the endpoint's parent without
+`--board`) and then restores the previous value, also on failure or a signal. A suspended port reads `ffff` for the endpoint, which can then
+vanish or come back without its BARs.
+
 It is only for full-device programming. Do not pass a U280 application `.bin` to `deploy-hw`; unsupported image types are rejected during preflight before the driver is unloaded or any hardware action begins.
 
-`insert-driver`, `unload-driver`, and `deploy-hw` require `FPGA_BDF` identifying an
+### Board facts
+
+The hardware tools (`deploy-hw`, `insert-driver`, `unload-driver`, `program-cli`,
+`hot-reset`) take a board name and look up that FPGA's facts for the current host
+in the site's board facts (doctor-cluster-xilinx's `hosts`, which `mkTools` takes
+as `boardFacts`; the flake passes its `site` input's):
+
+```sh
+deploy-hw --board v80 image.pdi
+```
+
+The host is `COYOTE_HOST_NAME` or the short host name. Every fact can be set
+separately, and an explicit flag or variable wins over the looked-up value:
+
+| Fact | Flag | Variables |
+| --- | --- | --- |
+| board | `--board` | `COYOTE_NIX_BOARD` (sets `FDEV_NAME`) |
+| endpoint | `--bdf` | `FPGA_BDF` |
+| driver platform | `--target-platform` | `TARGET_PLATFORM`, `COYOTE_NIX_TARGET_PLATFORM` |
+| part | `--part-hint` | `FPGA_PART_HINT` |
+| root port | `--root-port` | `FPGA_ROOT_PORT` |
+| rescan method | `--rescan` | `FPGA_NIX_HOT_RESET_RESCAN_METHOD` |
+| JTAG target | `--jtag-target` | `FPGA_JTAG_TARGET` |
+| hw_server port | `--hw-server-port` | `FPGA_NIX_HW_SERVER_PORT`, `COYOTE_NIX_HW_SERVER_PORT`, `HW_SERVER_PORT` |
+| UARTs | `--uarts` | `COYOTE_NIX_UARTS` |
+| other FPGAs | `--other-fpgas` | `COYOTE_NIX_OTHER_FPGAS` (`bdf[=expected-driver] ...`) |
+
+Each tool prints the values it uses and where each came from, including the
+looked-up value when an explicit one differs. A known root port must be the
+endpoint's parent PCIe port; otherwise the tools stop before changing anything,
+because the BDF or the root port is wrong. Without `--board`, the tools use the
+flags and variables only, as before.
+
+`insert-driver`, `unload-driver`, and `deploy-hw` require an endpoint BDF (from
+`--board`, `--bdf` or `FPGA_BDF`) identifying an
 existing endpoint (for example `0000:01:00.0`). Module insertion checks the internal
 module name, vermagic kernel release and actual PCI aliases against the selected
 endpoint's modalias, not the filename alone. Supported names are `coyote_driver`,
@@ -615,6 +705,16 @@ the endpoint, it rechecks the domain and repeats that same scoped scan within
 It never repeats the reset or falls back to a global scan. It refuses to overwrite
 unexpected concurrent control changes. This is not automatic recovery for absent
 endpoints, shared bridges, or a failed host; verify exclusive ownership before use.
+
+After a rescan, Linux binds any loaded driver whose IDs match the rediscovered
+functions, so on a shared host someone else's driver could take the board. Before
+changing anything, `deploy-hw` and `hot-reset` record the bindings of the host's
+other FPGAs (the board facts' other FPGAs, plus every other Xilinx or Intel PCI
+function) and note any that differ from the facts' expected driver. After every
+rescan, the endpoint must be unbound or bound to the Coyote driver being loaded
+(any Coyote driver for `hot-reset` alone), and the other FPGAs' bindings must be
+unchanged; `deploy-hw` checks the other FPGAs again after `insmod`. Otherwise the
+tool stops with an error and leaves every binding as it is.
 
 With a compatible shell already programmed and its Coyote driver active, load one application partial into a vFPGA with:
 
