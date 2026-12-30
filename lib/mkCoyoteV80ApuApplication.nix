@@ -11,6 +11,12 @@
 # may add hdl/ files and init_ip.tcl. Example 14's hdl/ (co-processor slave,
 # host-stream loopback) stays available to it.
 #
+# cmakeSettings sets further Coyote CMake variables of the build, e.g.
+# { EN_APU_DIRECT_CTRL = 1; } for the direct A72 control window, or an
+# IMPLEMENTATION_*_DIRECTIVE. Each becomes `set(NAME VALUE)` in the example's
+# CMakeLists.txt after the A72 settings; names are CMake identifiers and values
+# single tokens. Without settings the build is the same as before.
+#
 # Returns { hw, bootImage, software, hwSource }: the hardware build, its PDI
 # recombined with TF-A, U-Boot and the board DTB, mkCoyoteV80ApuSoftware and
 # the hardware project the build used.
@@ -31,9 +37,22 @@
   software ? import ./mkCoyoteV80ApuSoftware.nix { inherit pkgs coyoteRoot; },
   strict ? false,
   version ? "0.1.0",
+  cmakeSettings ? { },
 }:
 let
   inherit (pkgs) lib;
+  settingValue =
+    value: if builtins.isBool value then (if value then "1" else "0") else toString value;
+  settingLines = lib.mapAttrsToList (name: value: "set(${name} ${settingValue value})") cmakeSettings;
+  validSettings = lib.all (
+    name:
+    builtins.match "[A-Z][A-Z0-9_]*" name != null
+    && builtins.match "[A-Za-z0-9_.:+-]+" (settingValue cmakeSettings.${name}) != null
+  ) (lib.attrNames cmakeSettings);
+  settingsPatch = lib.concatMapStrings (line: ''
+    sed -i 's|^set(STATIC_LOCK 0)$|&\n${line}|' CMakeLists.txt
+    grep -qxF '${line}' CMakeLists.txt
+  '') (lib.reverseList settingLines);
   base = (import ./coyoteExamples.nix).apu_linux;
   examples = import ./mkCoyoteExamples.nix {
     inherit
@@ -49,10 +68,13 @@ let
       hwOverlay = vfpgaSource;
       # The image is built from the routed design; the application does not
       # publish a reusable static, so it skips the locked static checkpoint.
-      hwPatch.v80 = base.hwPatch.v80 + ''
-        sed -i 's|^set(EN_APU 1)$|&\nset(STATIC_LOCK 0)|' CMakeLists.txt
-        grep -qx 'set(STATIC_LOCK 0)' CMakeLists.txt
-      '';
+      hwPatch.v80 =
+        base.hwPatch.v80
+        + ''
+          sed -i 's|^set(EN_APU 1)$|&\nset(STATIC_LOCK 0)|' CMakeLists.txt
+          grep -qx 'set(STATIC_LOCK 0)' CMakeLists.txt
+        ''
+        + settingsPatch;
     };
   };
   inherit (examples.v80.${name}) hw hwSource;
@@ -66,6 +88,8 @@ let
 in
 if !(builtins.match "[A-Za-z0-9_]+" name != null) then
   throw "coyote-nix: mkCoyoteV80ApuApplication: name must use letters, digits and _"
+else if !validSettings then
+  throw "coyote-nix: mkCoyoteV80ApuApplication: cmakeSettings need CMake variable names and single-token values"
 else
   {
     inherit
