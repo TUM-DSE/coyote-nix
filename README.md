@@ -654,6 +654,16 @@ It never repeats the reset or falls back to a global scan. It refuses to overwri
 unexpected concurrent control changes. This is not automatic recovery for absent
 endpoints, shared bridges, or a failed host; verify exclusive ownership before use.
 
+After a rescan, Linux binds any loaded driver whose IDs match the rediscovered
+functions, so on a shared host someone else's driver could take the board. Before
+changing anything, `deploy-hw` and `hot-reset` record the bindings of the host's
+other FPGAs (the board facts' other FPGAs, plus every other Xilinx or Intel PCI
+function) and note any that differ from the facts' expected driver. After every
+rescan, the endpoint must be unbound or bound to the Coyote driver being loaded
+(any Coyote driver for `hot-reset` alone), and the other FPGAs' bindings must be
+unchanged; `deploy-hw` checks the other FPGAs again after `insmod`. Otherwise the
+tool stops with an error and leaves every binding as it is.
+
 With a compatible shell already programmed and its Coyote driver active, load one application partial into a vFPGA with:
 
 ```sh

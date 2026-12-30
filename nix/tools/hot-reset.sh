@@ -39,6 +39,7 @@ done
 
 coyote_resolve_facts
 coyote_endpoint_preflight
+coyote_record_other_fpgas
 
 reset_args=()
 if [ -n "${coyote_fact_value[rescan]}" ]; then
@@ -47,3 +48,4 @@ fi
 reset_args+=("${passthrough[@]}" "$FPGA_BDF")
 
 "${fpga_nix_hot_reset:?}" "${reset_args[@]}"
+coyote_post_rescan_check "hot reset"

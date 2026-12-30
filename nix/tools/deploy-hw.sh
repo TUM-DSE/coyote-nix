@@ -282,6 +282,11 @@ if [[ "$image" == *rdma* || "$image" == *tcp* ]] && [ -z "${COYOTE_DRIVER_ARGS:-
   exit 1
 fi
 
+# Set by coyote_driver_preflight.
+# shellcheck disable=SC2154
+module_name="$requested_module"
+coyote_record_other_fpgas
+
 program_cmd_argv=()
 # Split --program-cmd into argv without using a shell wrapper.
 # Example: --program-cmd "program-cli --flag value"
@@ -325,10 +330,13 @@ log_vv "Program command: ${program_cmd_argv[*]}"
 
 run_step "[1/7] unloading driver" "$step_timeout_s" unload-driver
 run_step "[2/7] hot reset (pre-program)" "$step_timeout_s" hot-reset
+coyote_post_rescan_check "the pre-program hot reset" "$module_name"
 run_step "[3/7] programming FPGA" "$program_timeout_s" "${program_cmd_argv[@]}" "$image"
 run_step "[4/7] hot reset (post-program)" "$step_timeout_s" hot-reset
+coyote_post_rescan_check "the post-program hot reset" "$module_name"
 run_step "[5/7] setting hugepages" "$step_timeout_s" set-hugepages
 run_step "[6/7] inserting driver" "$step_timeout_s" insert-driver "$driver_ko" "$image"
+coyote_check_other_fpgas "driver insertion"
 if [ "$hog_enabled" -eq 1 ]; then
   # Reloading the driver recreates device nodes; reapply and verify enforcement.
   "${hog_command[@]}" reservation verify --bdf "$FPGA_BDF"

@@ -113,9 +113,14 @@ rm -rf "$FIXTURE/sys/module/$1"''')
         self.script("insmod", '''echo "insmod $*" >> "$LOG"
 mkdir -p "$FIXTURE/sys/module/$NAME" "$FIXTURE/sys/bus/pci/drivers/$NAME"
 ln -s "$FIXTURE/sys/bus/pci/drivers/$NAME" "$FIXTURE/sys/bus/pci/devices/$FPGA_BDF/driver"
-ln -s "$FIXTURE/sys/bus/pci/devices/$FPGA_BDF" "$FIXTURE/sys/bus/pci/drivers/$NAME/$FPGA_BDF"''')
+ln -s "$FIXTURE/sys/bus/pci/devices/$FPGA_BDF" "$FIXTURE/sys/bus/pci/drivers/$NAME/$FPGA_BDF"
+if [ -n "${INSMOD_ALSO_BINDS:-}" ]; then fixture-bind "$INSMOD_ALSO_BINDS" "$NAME"; fi''')
+        # HOT_RESET_BIND="<bdf> <driver>" models a driver probing a function after the rescan.
         self.script("fpga-nix-hot-reset", '''echo "fpga-nix-hot-reset $*" >> "$LOG"
-${HOT_RESET_HOOK:-:}''')
+if [ -n "${HOT_RESET_BIND:-}" ]; then fixture-bind $HOT_RESET_BIND; fi''')
+        self.script("fixture-bind", '''mkdir -p "$FIXTURE/sys/bus/pci/drivers/$2" "$FIXTURE/sys/module/$2"
+ln -s "$FIXTURE/sys/bus/pci/drivers/$2" "$FIXTURE/sys/bus/pci/devices/$1/driver"
+ln -s "$FIXTURE/sys/bus/pci/devices/$1" "$FIXTURE/sys/bus/pci/drivers/$2/$1"''')
         self.script("program-fpga", '''echo "program-fpga $*" >> "$LOG"
 for var in FPGA_JTAG_TARGET FPGA_NIX_HW_SERVER_PORT FPGA_PART_HINT FDEV_NAME; do
   echo "$var=${!var:-}" >> "$RECORD"
@@ -301,6 +306,54 @@ class Driver(Fixture):
         self.assertEqual(self.mutations(), [])
         self.assertIn(f"module:          {ko} (argument)", result.stderr)
         self.assertNotIn("reboot", result.stderr)
+
+
+class Bindings(Fixture):
+    def test_foreign_driver_after_a_rescan_stops_the_deployment_without_unbinding(self):
+        self.env["HOT_RESET_BIND"] = f"{V80} loom_coyote"
+        result = self.deploy("--board", "v80", rc=None)
+        self.assertEqual(self.mutations(), [f"fpga-nix-hot-reset --rescan root-port {V80}"])
+        self.assertEqual(self.binding(V80), "loom_coyote")
+        self.assertIn(f"{V80} is bound to loom_coyote", result.stdout + result.stderr)
+
+    def test_changed_binding_of_another_fpga_stops_the_deployment(self):
+        self.env["HOT_RESET_BIND"] = f"{U280} xclmgmt"
+        result = self.deploy("--board", "v80", rc=None)
+        self.assertEqual(self.mutations(), [f"fpga-nix-hot-reset --rescan root-port {V80}"])
+        self.assertEqual(self.binding(U280), "xclmgmt")
+        self.assertIn("other FPGAs' bindings changed", result.stdout + result.stderr)
+        self.assertIn(f"{U280} none", result.stderr)
+        self.assertIn(f"{U280} xclmgmt", result.stderr)
+
+    def test_driver_insertion_that_takes_another_fpga_fails(self):
+        self.env["INSMOD_ALSO_BINDS"] = U280
+        result = self.deploy("--board", "v80", rc=None)
+        self.assertEqual(self.mutations()[-1], f"insmod {self.ko}")
+        self.assertEqual(self.binding(U280), VERSAL)
+        self.assertIn("bindings changed after driver insertion", result.stderr)
+
+    def test_unchanged_bindings_are_reported(self):
+        self.bind(U280, "loom_coyote")
+        result = self.deploy("--board", "v80")
+        self.assertIn(f"{U280} loom_coyote", result.stderr)
+        self.assertIn("Other FPGAs after driver insertion: unchanged.", result.stderr)
+
+    def test_unlisted_fpgas_are_recorded_and_expected_drivers_compared(self):
+        self.device("0000:c1:00.0", "0000:c0:01.1", "pci:v000010EEd00005048sv0sd0bc12sc00i00")
+        self.env["COYOTE_NIX_OTHER_FPGAS"] = f"{U280}=loom_coyote"
+        result = self.run_tool("hot-reset", "--board", "v80")
+        self.assertIn("0000:c1:00.0 none", result.stderr)
+        self.assertIn(f"Note: {U280} is none, but the board facts expect loom_coyote.",
+                      result.stderr)
+
+    def test_hot_reset_alone_accepts_a_coyote_driver_but_not_another(self):
+        self.env["HOT_RESET_BIND"] = f"{V80} {VERSAL}"
+        self.run_tool("hot-reset", "--board", "v80")
+        (self.sys / "bus/pci/devices" / V80 / "driver").unlink()
+        self.env["HOT_RESET_BIND"] = f"{V80} vfio-pci"
+        result = self.run_tool("hot-reset", "--board", "v80", rc=None)
+        self.assertEqual(self.binding(V80), "vfio-pci")
+        self.assertIn("Stopping without unbinding it", result.stderr)
 
 
 if __name__ == "__main__":

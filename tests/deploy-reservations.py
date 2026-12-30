@@ -60,8 +60,11 @@ resolve_project_root() { echo "$FIXTURE"; }
 resolve_target_platform() { echo versal; }
 resolve_driver_package_name() { echo fixture; }
 resolve_default_driver_ko_from_package() { echo "$FIXTURE/driver.ko"; }
-coyote_driver_preflight() { :; }
+coyote_driver_preflight() { requested_module=coyote_driver_versal; }
 coyote_unload_preflight() { :; }
+coyote_record_other_fpgas() { :; }
+coyote_post_rescan_check() { :; }
+coyote_check_other_fpgas() { :; }
 '''
         self.script('deploy', preamble + (ROOT/'nix/tools/deploy-hw.sh').read_text())
 

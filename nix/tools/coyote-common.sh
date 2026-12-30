@@ -633,3 +633,109 @@ coyote_resolve_facts() {
     export COYOTE_NIX_FACTS_REPORTED=1
   fi
 }
+
+# After a PCI rescan, Linux binds any loaded driver whose IDs match the
+# rediscovered functions, so a rescan can hand our board, or another FPGA, to
+# someone else's driver. The tools record the other FPGAs' bindings first and
+# check both after every rescan and after insmod. They never unbind a driver.
+
+# The other FPGAs: those in the board facts (other-fpgas) and every other
+# function of an FPGA vendor outside the selected endpoint's slot.
+coyote_other_fpgas() {
+  local entry bdf path vendor slot="${FPGA_BDF%.*}"
+  local -A seen=()
+  for entry in ${coyote_fact_value[other-fpgas]:-${COYOTE_NIX_OTHER_FPGAS:-}}; do
+    bdf="$(coyote_normalize_bdf "${entry%%=*}")" || return 1
+    [ -z "${seen[$bdf]:-}" ] || continue
+    seen[$bdf]=1
+    printf '%s\n' "$bdf"
+  done
+  for path in /sys/bus/pci/devices/*; do
+    [ -r "$path/vendor" ] || continue
+    vendor="$(<"$path/vendor")"
+    case "$vendor" in
+      0x10ee | 0x1172) ;;
+      *) continue ;;
+    esac
+    bdf="${path##*/}"
+    [ "${bdf%.*}" != "$slot" ] || continue
+    [ -z "${seen[$bdf]:-}" ] || continue
+    seen[$bdf]=1
+    printf '%s\n' "$bdf"
+  done
+}
+
+# One "bdf binding" line per other FPGA; the binding is a driver, none or absent.
+coyote_other_fpga_bindings() {
+  local bdf owner
+  while IFS= read -r bdf; do
+    [ -n "$bdf" ] || continue
+    if [ ! -e "/sys/bus/pci/devices/$bdf" ]; then
+      owner=absent
+    else
+      owner="$(coyote_bound_driver "$bdf")"
+    fi
+    printf '%s %s\n' "$bdf" "${owner:-none}"
+  done < <(coyote_other_fpgas)
+}
+
+coyote_other_fpgas_before=""
+coyote_record_other_fpgas() {
+  local entry bdf expected line
+  coyote_other_fpgas_before="$(coyote_other_fpga_bindings)" || return 1
+  if [ -z "$coyote_other_fpgas_before" ]; then
+    echo "Other FPGAs on this host: none found." >&2
+    return 0
+  fi
+  echo "Other FPGAs on this host, before:" >&2
+  while IFS= read -r line; do
+    echo "  $line" >&2
+  done <<<"$coyote_other_fpgas_before"
+  for entry in ${coyote_fact_value[other-fpgas]:-${COYOTE_NIX_OTHER_FPGAS:-}}; do
+    [[ "$entry" == *=* ]] || continue
+    bdf="$(coyote_normalize_bdf "${entry%%=*}")" || return 1
+    expected="${entry#*=}"
+    line="$(grep "^$bdf " <<<"$coyote_other_fpgas_before" || true)"
+    if [ "${line#* }" != "$expected" ]; then
+      echo "Note: $bdf is ${line#* }, but the board facts expect $expected." >&2
+    fi
+  done
+}
+
+# Fail if another FPGA's binding changed since coyote_record_other_fpgas.
+coyote_check_other_fpgas() {
+  local label="$1" now
+  now="$(coyote_other_fpga_bindings)" || return 1
+  if [ "$now" != "$coyote_other_fpgas_before" ]; then
+    {
+      echo "ERROR: other FPGAs' bindings changed after $label. Leaving them as they are."
+      echo "  before:"
+      echo "    ${coyote_other_fpgas_before//$'\n'/$'\n'    }"
+      echo "  after:"
+      echo "    ${now//$'\n'/$'\n'    }"
+    } >&2
+    return 1
+  fi
+  if [ -n "$now" ]; then
+    echo "Other FPGAs after $label: unchanged." >&2
+  fi
+}
+
+# After a rescan the endpoint must be unbound or bound to the Coyote driver
+# being loaded ($2; any supported Coyote module if empty).
+coyote_post_rescan_check() {
+  local label="$1" allowed="${2:-}" owner
+  if [ ! -e "/sys/bus/pci/devices/$FPGA_BDF" ]; then
+    echo "ERROR: endpoint $FPGA_BDF is absent after $label." >&2
+    return 1
+  fi
+  owner="$(coyote_bound_driver "$FPGA_BDF")"
+  if [ -n "$owner" ] && { { [ -n "$allowed" ] && [ "$owner" != "$allowed" ]; } ||
+    { [ -z "$allowed" ] && ! coyote_supported_module "$owner"; }; }; then
+    echo "ERROR: after $label, $FPGA_BDF is bound to $owner, not unbound or" \
+      "${allowed:-a Coyote driver}. Stopping without unbinding it." >&2
+    return 1
+  fi
+  echo "Endpoint $FPGA_BDF after $label: ${owner:-unbound}." >&2
+  coyote_check_other_fpgas "$label"
+}
