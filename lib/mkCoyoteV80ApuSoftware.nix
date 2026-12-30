@@ -4,7 +4,7 @@
 #   tfa         TF-A BL31 for PLAT=versal, PL011 console
 #   uboot       U-Boot (xilinx_versal_virt_defconfig + uboot.fragment)
 #   boardDtb    board device tree the PDI places at 0x1000 for U-Boot
-#   kernel      linux-xlnx Image (xilinx_defconfig + linux.fragment)
+#   kernel      linux-xlnx Image (xilinx_defconfig + linux.fragment, a3/linux-patches/*.patch)
 #   linuxDtb    Linux device tree (RAM 0x0200_0000-0x4000_0000)
 #   a72Vfpga    static on-target /dev/mem utility (vFPGA registers, host mailbox)
 #   initramfs   busybox + a72_vfpga
@@ -30,6 +30,20 @@ let
   crossBare = pkgs.pkgsCross.aarch64-embedded;
   prefix = cross.stdenv.cc.targetPrefix;
   apuSrc = "${coyoteRoot}/fw/apu_v80";
+  # Coyote's kernel patches (e.g. drivers its Linux device tree binds), in name order.
+  # Trees without the directory build the kernel exactly as before.
+  linuxPatchDir = "${apuSrc}/a3/linux-patches";
+  linuxPatches = lib.optionals (builtins.pathExists linuxPatchDir) (
+    map (name: "${linuxPatchDir}/${name}") (
+      lib.sort lib.lessThan (
+        builtins.attrNames (
+          lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".patch" name) (
+            builtins.readDir linuxPatchDir
+          )
+        )
+      )
+    )
+  );
 
   fetchXilinx =
     repo: hash:
@@ -150,51 +164,54 @@ let
         dtc -I dts -O dtb -o "$out/v80-coyote-apu-linux.dtb" work/a3/v80-coyote-apu-linux.dts
       '';
 
-  kernel = crossBuild {
-    pname = "coyote-v80-apu-linux";
-    src = fetchXilinx "linux-xlnx" linuxHash;
-    nativeBuildInputs = with pkgs; [
-      bison
-      flex
-      bc
-      perl
-      python3
-      openssl
-      elfutils
-      kmod
-      cpio
-    ];
-    depsBuildBuild = [ pkgs.stdenv.cc ];
-    postPatch = ''
-      patchShebangs scripts
-    '';
-    configurePhase = ''
-      runHook preConfigure
-      kmake() { make ARCH=arm64 CROSS_COMPILE=${prefix} O=build "$@"; }
-      kmake xilinx_defconfig
-      scripts/kconfig/merge_config.sh -m -O build build/.config ${apuSrc}/a3/linux.fragment
-      kmake olddefconfig
-      # Fail if a fragment line was overridden by a select/depends.
-      while read -r line; do
-        case "$line" in
-          CONFIG_*=*) grep -qx "$line" build/.config || { echo "fragment not honoured: $line"; exit 1; } ;;
-          "# CONFIG_"*" is not set") sym=''${line#\# }; sym=''${sym%% *}
-            ! grep -q "^$sym=" build/.config || { echo "fragment not honoured: $line"; exit 1; } ;;
-        esac
-      done < ${apuSrc}/a3/linux.fragment
-      runHook postConfigure
-    '';
-    buildPhase = ''
-      runHook preBuild
-      make ARCH=arm64 CROSS_COMPILE=${prefix} O=build -j$NIX_BUILD_CORES Image
-      runHook postBuild
-    '';
-    installPhase = ''
-      install -Dm0644 build/arch/arm64/boot/Image "$out/Image"
-      install -Dm0644 build/.config "$out/linux.config"
-      install -Dm0755 build/usr/gen_init_cpio "$out/bin/gen_init_cpio"
-    '';
-  };
+  kernel = crossBuild (
+    {
+      pname = "coyote-v80-apu-linux";
+      src = fetchXilinx "linux-xlnx" linuxHash;
+      nativeBuildInputs = with pkgs; [
+        bison
+        flex
+        bc
+        perl
+        python3
+        openssl
+        elfutils
+        kmod
+        cpio
+      ];
+      depsBuildBuild = [ pkgs.stdenv.cc ];
+      postPatch = ''
+        patchShebangs scripts
+      '';
+      configurePhase = ''
+        runHook preConfigure
+        kmake() { make ARCH=arm64 CROSS_COMPILE=${prefix} O=build "$@"; }
+        kmake xilinx_defconfig
+        scripts/kconfig/merge_config.sh -m -O build build/.config ${apuSrc}/a3/linux.fragment
+        kmake olddefconfig
+        # Fail if a fragment line was overridden by a select/depends.
+        while read -r line; do
+          case "$line" in
+            CONFIG_*=*) grep -qx "$line" build/.config || { echo "fragment not honoured: $line"; exit 1; } ;;
+            "# CONFIG_"*" is not set") sym=''${line#\# }; sym=''${sym%% *}
+              ! grep -q "^$sym=" build/.config || { echo "fragment not honoured: $line"; exit 1; } ;;
+          esac
+        done < ${apuSrc}/a3/linux.fragment
+        runHook postConfigure
+      '';
+      buildPhase = ''
+        runHook preBuild
+        make ARCH=arm64 CROSS_COMPILE=${prefix} O=build -j$NIX_BUILD_CORES Image
+        runHook postBuild
+      '';
+      installPhase = ''
+        install -Dm0644 build/arch/arm64/boot/Image "$out/Image"
+        install -Dm0644 build/.config "$out/linux.config"
+        install -Dm0755 build/usr/gen_init_cpio "$out/bin/gen_init_cpio"
+      '';
+    }
+    // lib.optionalAttrs (linuxPatches != [ ]) { patches = linuxPatches; }
+  );
 
   a72Vfpga = crossStatic.stdenv.mkDerivation {
     pname = "coyote-v80-a72-vfpga";
