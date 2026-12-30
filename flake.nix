@@ -8,8 +8,10 @@
       # The 0.5.0 line that the hosts run (state v5; halalboro/fpgahog fpga),
       # plus taugoust/fpgahog#2: reservation acquire accepts missing device
       # nodes on an unbound board, and release drops locks of nodes the driver
-      # removed. Repin once #2 is merged.
-      url = "github:taugoust/fpgahog/982f429e3c677b9a79642e42f683276cd1080ff1";
+      # removed, and enforcement/verify follow the bound Coyote driver's node
+      # names (legacy coyote_fpga_* or isolated coyote_<family>_fpga_*).
+      # Repin once #2 is merged.
+      url = "github:taugoust/fpgahog/89ee83102568cb9ebaa272af214c125a0bd935b1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     fpga-nix = {
