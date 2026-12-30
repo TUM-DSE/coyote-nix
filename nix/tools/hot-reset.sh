@@ -41,11 +41,21 @@ coyote_resolve_facts
 coyote_endpoint_preflight
 coyote_record_other_fpgas
 
-reset_args=()
-if [ -n "${coyote_fact_value[rescan]}" ]; then
-  reset_args+=(--rescan "${coyote_fact_value[rescan]}")
-fi
+mapfile -t reset_args < <(coyote_hot_reset_args)
 reset_args+=("${passthrough[@]}" "$FPGA_BDF")
+
+if [ "${coyote_dry_run:-0}" = 1 ]; then
+  # fpga-nix refuses a reset domain with a bound function.
+  owner="$(coyote_bound_driver "$FPGA_BDF")"
+  if [ -n "$owner" ]; then
+    echo "ERROR: $FPGA_BDF is bound to $owner; hot-reset needs it unbound." >&2
+    exit 1
+  fi
+  echo "Dry run: secondary-bus reset of port $(coyote_parent_port), then rescan."
+  coyote_would_run "${fpga_nix_hot_reset:?}" "${reset_args[@]}"
+  echo "fpga-nix hot-reset has no dry run, so its own reset-domain checks run only in a real run."
+  exit 0
+fi
 
 "${fpga_nix_hot_reset:?}" "${reset_args[@]}"
 coyote_post_rescan_check "hot reset"

@@ -123,13 +123,23 @@ if [ "$mode" = "network" ]; then
   fi
   if [[ "$image_hint" == *"tcp"* ]]; then
     echo "TCP bitstream."
-    sudo modprobe ice 2>/dev/null || true
-    sleep 2
+    if [ "${coyote_dry_run:-0}" = 1 ]; then
+      coyote_would_run sudo modprobe ice
+    else
+      sudo modprobe ice 2>/dev/null || true
+      sleep 2
+    fi
   else
     echo "RDMA bitstream."
   fi
 else
   echo "Host bitstream."
+fi
+
+if [ "${coyote_dry_run:-0}" = 1 ]; then
+  # shellcheck disable=SC2086
+  coyote_would_run sudo insmod "$ko_path" $driver_args
+  exit 0
 fi
 
 # insmod registers the driver's PCI aliases kernel-wide: other matching unbound

@@ -102,7 +102,7 @@ class Fixture(unittest.TestCase):
                     'else printf "%s\\n" "$VERMAGIC"; fi;;\n'
                     'alias) printf "%s\\n" "$ALIASES";;\nesac')
         self.script("uname", 'printf "%s\\n" "$RELEASE"')
-        self.script("sudo", 'exec "$@"')
+        self.script("sudo", 'echo "sudo $*" >> "$FIXTURE/sudo-log"; exec "$@"')
         self.script("id", "echo 1000")
         self.script("rmmod", '''echo "rmmod $*" >> "$LOG"
 for endpoint in "$FIXTURE/sys/bus/pci/drivers/$1"/????:??:??.?; do
@@ -354,6 +354,73 @@ class Bindings(Fixture):
         result = self.run_tool("hot-reset", "--board", "v80", rc=None)
         self.assertEqual(self.binding(V80), "vfio-pci")
         self.assertIn("Stopping without unbinding it", result.stderr)
+
+
+class DryRun(Fixture):
+    def assert_untouched(self):
+        self.assertEqual(self.mutations(), [])
+        self.assertFalse((self.root / "sudo-log").exists())
+
+    def test_deploy_prints_every_change_and_runs_none(self):
+        self.bind(V80, VERSAL)
+        result = self.deploy("--board", "v80", "--dry-run")
+        self.assert_untouched()
+        self.assertEqual(self.binding(V80), VERSAL)
+        lines = result.stdout.splitlines()
+        expected = [
+            f"would run: sudo rmmod {VERSAL}",
+            f"would run: hot-reset --rescan root-port {V80}",
+            f"would run: program-fpga {self.image}",
+            f"would run: hot-reset --rescan root-port {V80}",
+            "would run: sudo sysctl -w vm.nr_hugepages=1024",
+            f"would run: sudo insmod {self.ko}",
+        ]
+        self.assertEqual([line for line in lines if line.startswith("would run:")], expected)
+        self.assertIn(f"hot reset of port {V80_PORT}, then rescan", result.stdout)
+        self.assertIn("hw_server port 3122", result.stdout)
+        self.assertIn("JTAG target XFL1EZVSAG4SA", result.stdout)
+
+    def test_network_image_shows_driver_arguments(self):
+        self.image = self.root / "cyt_top_tcp.pdi"
+        self.image.touch()
+        self.env["COYOTE_DRIVER_ARGS"] = "ip_addr=0x0A000003 mac_addr=000A350E24E6"
+        result = self.deploy("--board", "v80", "--dry-run")
+        self.assert_untouched()
+        self.assertIn("would run: sudo modprobe ice", result.stdout)
+        self.assertIn(f"would run: sudo insmod {self.ko} ip_addr=0x0A000003 mac_addr=000A350E24E6",
+                      result.stdout)
+
+    def test_dry_run_fails_where_a_real_run_would(self):
+        ko = self.root / "old" / "coyote_driver_versal.ko"
+        ko.parent.mkdir()
+        ko.touch()
+        Path(str(ko) + ".vermagic").write_text("6.18.71 SMP preempt mod_unload \n")
+        result = self.deploy("--board", "v80", "--driver", ko, "--dry-run", rc=None)
+        self.assertIn("built for kernel 6.18.71", result.stderr)
+        self.bind(V80, "vfio-pci")
+        self.deploy("--board", "v80", "--dry-run", rc=None)
+        self.run_tool("hot-reset", "--board", "v80", "--dry-run", rc=None)
+        self.run_tool("program-cli", "--board", "v80", "--dry-run", self.root / "missing.pdi",
+                      rc=None)
+        self.assert_untouched()
+
+    def test_each_tool_prints_its_change(self):
+        self.bind(V80, VERSAL)
+        result = self.run_tool("unload-driver", "--board", "v80", "--dry-run")
+        self.assertIn(f"would run: sudo rmmod {VERSAL}", result.stdout)
+        (self.sys / "bus/pci/devices" / V80 / "driver").unlink()
+        (self.sys / "bus/pci/drivers" / VERSAL / V80).unlink()
+        (self.sys / "module" / VERSAL).rmdir()
+        result = self.run_tool("unload-driver", "--board", "v80", "--dry-run")
+        self.assertIn("nothing to unload", result.stdout)
+        result = self.run_tool("hot-reset", "--board", "v80", "--dry-run")
+        self.assertIn(f"/fpga-nix-hot-reset --rescan root-port {V80}", result.stdout)
+        self.assertIn("has no dry run", result.stdout)
+        result = self.run_tool("insert-driver", "--board", "v80", "--dry-run", self.ko)
+        self.assertIn(f"would run: sudo insmod {self.ko}", result.stdout)
+        result = self.run_tool("program-cli", "--board", "v80", "--dry-run", self.image)
+        self.assertIn(f"would run: program-fpga {self.image}", result.stdout)
+        self.assert_untouched()
 
 
 if __name__ == "__main__":

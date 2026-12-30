@@ -296,6 +296,49 @@ if [ "${#program_cmd_argv[@]}" -eq 0 ] || [ -z "${program_cmd_argv[0]}" ]; then
   exit 1
 fi
 
+if [ "${coyote_dry_run:-0}" = 1 ]; then
+  echo "Dry run: the checks passed. deploy-hw would run, in order:"
+  if [ "$hog_enabled" -eq 1 ]; then
+    command -v fpgahog >/dev/null || { echo "ERROR: --hog requires fpgahog." >&2; exit 1; }
+    coyote_would_run sudo fpgahog reservation acquire --bdf "$FPGA_BDF" --token "<new UUID>" \
+      --expiry "$hog_expiry"
+  fi
+  echo "[1/7] unload driver"
+  if [ -n "$current_module" ]; then
+    coyote_would_run sudo rmmod "$current_module"
+  else
+    echo "  no Coyote driver is bound to $FPGA_BDF; nothing to unload"
+  fi
+  mapfile -t hot_reset_args < <(coyote_hot_reset_args)
+  echo "[2/7] hot reset of port $(coyote_parent_port), then rescan"
+  coyote_would_run hot-reset "${hot_reset_args[@]}" "$FPGA_BDF"
+  echo "[3/7] program the FPGA"
+  if [ "$program_cmd" = program-cli ]; then
+    program-cli --dry-run "$image"
+  else
+    coyote_would_run "${program_cmd_argv[@]}" "$image"
+  fi
+  echo "[4/7] hot reset of port $(coyote_parent_port), then rescan"
+  coyote_would_run hot-reset "${hot_reset_args[@]}" "$FPGA_BDF"
+  echo "[5/7] hugepages"
+  coyote_would_run sudo sysctl -w \
+    "vm.nr_hugepages=${FPGA_NIX_HUGEPAGES:-${COYOTE_NIX_HUGEPAGES:-${COYOTE_HUGEPAGES:-1024}}}"
+  echo "[6/7] insert driver"
+  if [[ "$image" == *tcp* ]]; then
+    coyote_would_run sudo modprobe ice
+  fi
+  if [[ "$image" == *rdma* || "$image" == *tcp* ]]; then
+    # shellcheck disable=SC2086
+    coyote_would_run sudo insmod "$driver_ko" $COYOTE_DRIVER_ARGS
+  else
+    coyote_would_run sudo insmod "$driver_ko"
+  fi
+  if [ "$hog_enabled" -eq 1 ]; then
+    coyote_would_run sudo fpgahog reservation verify --bdf "$FPGA_BDF"
+  fi
+  exit 0
+fi
+
 if [ "$hog_enabled" -eq 1 ]; then
   hog_binary="$(command -v fpgahog)" || { echo "ERROR: --hog requires fpgahog." >&2; exit 1; }
   hog_token="$(uuidgen)"

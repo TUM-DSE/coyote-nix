@@ -20,7 +20,16 @@ coyote_resolve_facts
 
 coyote_unload_preflight
 # An unbound endpoint grants no authority to unload any module.
-[ -n "$current_module" ] || exit 0
+if [ -z "$current_module" ]; then
+  [ "${coyote_dry_run:-0}" = 0 ] || echo "Dry run: no Coyote driver is bound to $FPGA_BDF; nothing to unload."
+  exit 0
+fi
+if [ "${coyote_dry_run:-0}" = 1 ]; then
+  if coyote_driver_loaded "$current_module"; then
+    coyote_would_run sudo rmmod "$current_module"
+  fi
+  exit 0
+fi
 
 run_as_root() {
   if [ "$(id -u)" -eq 0 ]; then

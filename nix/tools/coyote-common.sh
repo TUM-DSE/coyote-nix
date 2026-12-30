@@ -454,12 +454,17 @@ coyote_fact_table=(
 )
 declare -gA coyote_fact_flag=() coyote_fact_value=() coyote_fact_source=()
 coyote_board_flag=""
+# With --dry-run, a tool runs its read-only checks and prints the commands that
+# would change the host or the board instead of running them.
+coyote_dry_run=0
 # Read by the tools after coyote_hw_option.
 # shellcheck disable=SC2034
 coyote_hw_shift=0
 
 coyote_hw_options_help() {
   cat >&2 <<'HELP'
+  --dry-run                run the read-only checks and print the commands that would change
+                           the host or the board, without running them
 Board facts (looked up with --board, each overridable by flag or variable):
   --board <name>           FPGA on this host in the site's board facts (COYOTE_NIX_BOARD)
   --bdf <bdf>              PCI endpoint (FPGA_BDF)
@@ -481,6 +486,11 @@ coyote_hw_option() {
   local opt="$1" name="" entry fact value
   coyote_hw_shift=0
   case "$opt" in
+    --dry-run)
+      coyote_dry_run=1
+      coyote_hw_shift=1
+      return 0
+      ;;
     --board | --board=*) name=board ;;
     --*)
       for entry in "${coyote_fact_table[@]}"; do
@@ -738,4 +748,25 @@ coyote_post_rescan_check() {
   fi
   echo "Endpoint $FPGA_BDF after $label: ${owner:-unbound}." >&2
   coyote_check_other_fpgas "$label"
+}
+
+# Print a command that a dry run does not run.
+coyote_would_run() {
+  local text
+  printf -v text '%q ' "$@"
+  echo "would run: ${text% }"
+}
+
+# The PCIe port directly above the selected endpoint.
+coyote_parent_port() {
+  local path
+  path="$(readlink -f "/sys/bus/pci/devices/$FPGA_BDF")" || return 1
+  basename "$(dirname "$path")"
+}
+
+# fpga-nix's hot-reset arguments for the selected endpoint.
+coyote_hot_reset_args() {
+  if [ -n "${coyote_fact_value[rescan]:-${FPGA_NIX_HOT_RESET_RESCAN_METHOD:-}}" ]; then
+    printf '%s\n' --rescan "${coyote_fact_value[rescan]:-$FPGA_NIX_HOT_RESET_RESCAN_METHOD}"
+  fi
 }
