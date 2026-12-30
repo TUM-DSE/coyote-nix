@@ -239,6 +239,46 @@ coyote-nix.lib.mkCoyoteAppPackage {
 }
 ```
 
+### Implementing only some regions (V80)
+
+A V80 application normally implements every region against the locked shell:
+all regions are placed and routed again, even those whose module did not
+change. Routing an unchanged region again can collide with static routes the
+shell took next to its own module, so an application that changes one region
+of a multi-region shell may fail to route. Pass `rebuildRegions` to implement
+only some regions:
+
+```nix
+coyote-nix.lib.mkCoyoteAppPackage {
+  # ...
+  shellPackage = threeRegionShell;
+  rebuildRegions = [ 2 ];   # default null: implement every region
+  writeFullImage = false;   # optional full device image of the configuration
+}
+```
+
+Coyote (`APP_REBUILD_REGIONS`) then starts from the shell's routed
+configuration 0 (`checkpoints/config_0/shell_routed_c0.dcp`), black-boxes the
+listed regions, locks the static design and every other region's routed
+module (`lock_design -level routing`), and implements only the new modules.
+The application package contains partials only for the listed regions, so
+`coyoteTwoStage.expectedBitstreams` lists only those, and
+`coyoteTwoStage.regions` records the implemented and retained regions. A
+deployment loads the shell's own partials for the retained regions. With
+`writeFullImage = true` the package also holds
+`bitstreams/config_0/full_image/cyt_top.pdi`, a full device image of this
+application configuration (static, shell and every region).
+
+The link stage and the final package check Coyote's retained-region
+evidence (`reports/config_0/app_retained_regions_link_c0.json` and
+`reports/config_0/app_retained_regions_c0.json`, API
+`coyote.app-retained-regions/v1`): every retained region must have the
+placement and routing fingerprint of the shell's routed configuration 0, and
+the evidence must name that exact checkpoint. A difference fails the build
+regardless of `strict` or `REQUIRE_PR_VERIFY`. The region selection must come
+through these arguments; `APP_REBUILD_REGIONS` and `APP_WRITE_FULL_IMAGE`
+CMake flags are rejected. All regions are still synthesized.
+
 The board and exact Xilinx version are inherited from `shellPackage`. An explicitly supplied `board` must match. The helper appends:
 
 ```text
@@ -270,7 +310,8 @@ placement or routing runs. Metadata distinguishes this mode from U280's RTL-only
 stage. The option does not disable U280's existing mandatory preflight.
 
 The installed bitstream tree is filtered to `config_*` directories, so it cannot
-publish `cyt_top` boot images or `shell_top` partials. Intermediate checkpoints and
+publish the shell's `cyt_top` boot image or `shell_top` partials; an optional
+application full image lives under `config_0/full_image/`. Intermediate checkpoints and
 reports belong to their independently rootable stages; the final package retains
 the accepted routed checkpoint, validation evidence, application partials, and
 compatibility metadata.

@@ -21,6 +21,15 @@
   strict ? false,
   # Tools for the application's own generators, added to every stage.
   nativeBuildInputs ? [ ],
+  # Regions this application implements (V80 only). null implements every
+  # region against the locked shell. A list of region indices implements only
+  # those; every other region keeps the module, placement, and routing of the
+  # shell's routed configuration 0, locked, and only the listed regions'
+  # partials are written.
+  rebuildRegions ? null,
+  # Also write a full device image of the application configuration under
+  # bitstreams/config_0/full_image/ (V80 only).
+  writeFullImage ? false,
 }:
 
 let
@@ -130,8 +139,57 @@ let
     writeArtifactManifest
     ;
 
+  allRegions = lib.range 0 (checkedParentTopology.regions - 1);
+  checkedRebuildRegions =
+    if rebuildRegions == null then
+      null
+    else if boardName != "v80" then
+      throw "coyote-nix: rebuildRegions is supported only for V80 applications"
+    else if
+      !builtins.isList rebuildRegions
+      || rebuildRegions == [ ]
+      || !builtins.all (region: builtins.isInt region && builtins.elem region allRegions) rebuildRegions
+      || lib.unique rebuildRegions != rebuildRegions
+    then
+      throw "coyote-nix: rebuildRegions must list distinct region indices below ${toString checkedParentTopology.regions}"
+    else
+      lib.sort (a: b: a < b) rebuildRegions;
+  checkedWriteFullImage =
+    if !builtins.isBool writeFullImage then
+      throw "coyote-nix: writeFullImage must be a Boolean"
+    else if writeFullImage && boardName != "v80" then
+      throw "coyote-nix: writeFullImage is supported only for V80 applications"
+    else
+      writeFullImage;
+  implementedRegions = if checkedRebuildRegions == null then allRegions else checkedRebuildRegions;
+  retainedRegions = builtins.filter (region: !builtins.elem region implementedRegions) allRegions;
+  regionPath = region: "inst_shell/inst_dynamic/inst_user_wrapper_${toString region}";
+  retainedRegionPaths = map regionPath retainedRegions;
+  isRegionSelectionFlag =
+    flag: builtins.match "^-D(APP_REBUILD_REGIONS|APP_WRITE_FULL_IMAGE)(:[^=]+)?=.*$" flag != null;
+  regionSelectionFlags =
+    lib.optionals (checkedRebuildRegions != null) [
+      "-DAPP_REBUILD_REGIONS:STRING=${lib.concatMapStringsSep "," toString checkedRebuildRegions}"
+    ]
+    ++ lib.optionals checkedWriteFullImage [ "-DAPP_WRITE_FULL_IMAGE:BOOL=ON" ];
+  retainedRegionsLinkEvidence = "reports/config_0/app_retained_regions_link_c0.json";
+  retainedRegionsEvidence = "reports/config_0/app_retained_regions_c0.json";
+  checkRetainedRegions = phase: summary: ''
+    bash ${../nix/tools/check-app-retained-regions.sh} "${summary}" ${phase} \
+      "$(sha256sum ${implementationInputs}/checkpoints/config_0/shell_routed_c0.dcp | cut -d ' ' -f 1)" \
+      ${lib.escapeShellArgs retainedRegionPaths}
+  '';
+
   enShellPblock = if boardProfile.twoStage.enShellPblock then "1" else "0";
-  appCmakeFlags = (if checkedAppRegionFlag then cmakeFlags else [ ]) ++ [
+  checkedCallerFlags =
+    if builtins.any isRegionSelectionFlag cmakeFlags then
+      throw "coyote-nix: select application regions with rebuildRegions and writeFullImage, not CMake flags"
+    else
+      cmakeFlags;
+  appCmakeFlags =
+    (if checkedAppRegionFlag then checkedCallerFlags else [ ])
+    ++ regionSelectionFlags
+    ++ [
     "-DFDEV_NAME:STRING=${boardProfile.platform}"
     "-DBUILD_APP:STRING=1"
     "-DBUILD_STATIC:STRING=0"
@@ -141,9 +199,11 @@ let
     "-DSHELL_PATH=${shellPackage}"
   ];
 
-  appExpectedBitstreams = map (
-    region: "config_0/vfpga_c0_${toString region}.${boardProfile.twoStage.appPartialExtension}"
-  ) (lib.range 0 (checkedParentTopology.regions - 1));
+  appExpectedBitstreams =
+    map (
+      region: "config_0/vfpga_c0_${toString region}.${boardProfile.twoStage.appPartialExtension}"
+    ) implementedRegions
+    ++ lib.optionals checkedWriteFullImage [ "config_0/full_image/cyt_top.pdi" ];
   isImplementationPolicyFlag = flag: builtins.match "^-DSHELL_PATH(:[^=]+)?=.*$" flag != null;
   appImplementationBaseFlags =
     builtins.filter (flag: !isImplementationPolicyFlag flag) appCmakeFlags
@@ -408,6 +468,10 @@ let
           "app-route"
           "bitgen"
         ];
+      }
+      // lib.optionalAttrs (checkedRebuildRegions != null || checkedWriteFullImage) {
+        inherit implementedRegions retainedRegions;
+        writeFullImage = checkedWriteFullImage;
       };
       shell = {
         package = toString shellPackage;
@@ -640,7 +704,8 @@ let
       "checkpoints/app_link_complete"
       "checkpoints/config_0/shell_linked_c0.dcp"
     ]
-    ++ effectiveLinkIntegrityExpectedPaths;
+    ++ effectiveLinkIntegrityExpectedPaths
+    ++ lib.optionals (checkedRebuildRegions != null) [ retainedRegionsLinkEvidence ];
     nativeBuildInputs = stageNativeBuildInputs ++ [ pkgs.python3 ];
     # Coyote's app_link records partition-pin and protected-static comparisons.
     # REQUIRE_PR_VERIFY opts into rejecting compatibility findings; missing or
@@ -655,7 +720,9 @@ let
           ${if requirePrVerify then "1" else "0"}
       ''}
 
-      mkdir -p "$out/checkpoints/config_0"
+      ${lib.optionalString (checkedRebuildRegions != null) (
+        checkRetainedRegions "link" "$build_dir/${retainedRegionsLinkEvidence}"
+      )}mkdir -p "$out/checkpoints/config_0"
       cp "$build_dir/checkpoints/config_0/shell_linked_c0.dcp" \
         "$out/checkpoints/config_0/shell_linked_c0.dcp"
       ${installReports}
@@ -1004,6 +1071,18 @@ let
     shellPath = toString shellPackage;
     expectedBitstreams = appExpectedBitstreams;
     topology = checkedImplementationTopology;
+    regions = {
+      implemented = implementedRegions;
+      retained = retainedRegions;
+      retainedFromShell = retainedRegions != [ ];
+      evidence = lib.optionalAttrs (checkedRebuildRegions != null) {
+        api = "coyote.app-retained-regions/v1";
+        link = retainedRegionsLinkEvidence;
+        routed = retainedRegionsEvidence;
+        failClosed = true;
+      };
+      writeFullImage = checkedWriteFullImage;
+    };
     metadataPath = "metadata/app.json";
     shellMetadataPath = "metadata/shell.json";
     inherit appCmakeFlags shellPackage;
@@ -1188,10 +1267,14 @@ let
     buildCommands = [
       (finalBitgenCommand appExpectedBitstreams)
     ];
-    expectedPaths = map (artifact: "bitstreams/${artifact}") appExpectedBitstreams;
+    expectedPaths =
+      map (artifact: "bitstreams/${artifact}") appExpectedBitstreams
+      ++ lib.optionals (checkedRebuildRegions != null) [ retainedRegionsEvidence ];
     nativeBuildInputs = stageNativeBuildInputs;
     extraInstallPhase = ''
-      ${installAppExport}
+      ${lib.optionalString (checkedRebuildRegions != null) (
+        checkRetainedRegions "routed" "$build_dir/${retainedRegionsEvidence}"
+      )}${installAppExport}
       ${installValidationResult validationGate}
     '';
     extraAttrs = {
