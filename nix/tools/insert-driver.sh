@@ -1,10 +1,11 @@
 usage() {
-  echo "Usage: insert-driver [--board <name> | --bdf <bdf>] [ko_path] [image_hint]" >&2
+  echo "Usage: insert-driver [--board <name> | --bdf <bdf>] [--driver <ko> | ko_path] [image_hint]" >&2
   echo "Insert the Coyote kernel driver. If ko_path is omitted, COYOTE_DRIVER_KO or the active dev shell/package defaults are used." >&2
   coyote_hw_options_help
 }
 
 positional=()
+driver_flag=""
 while [ $# -gt 0 ]; do
   if coyote_hw_option "$@"; then
     shift "${coyote_hw_shift:?}"
@@ -14,6 +15,18 @@ while [ $# -gt 0 ]; do
     -h|--help)
       usage
       exit 0
+      ;;
+    --driver)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --driver requires a .ko path" >&2
+        exit 1
+      fi
+      driver_flag="$2"
+      shift 2
+      ;;
+    --driver=*)
+      driver_flag="${1#--driver=}"
+      shift
       ;;
     --)
       shift
@@ -31,6 +44,14 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+# With --driver, the only positional argument is the image hint.
+if [ -n "$driver_flag" ]; then
+  if [ "${#positional[@]}" -gt 1 ]; then
+    usage
+    exit 1
+  fi
+  positional=("$driver_flag" "${positional[@]}")
+fi
 set -- "${positional[@]}"
 
 if [ $# -gt 2 ]; then
@@ -49,7 +70,10 @@ fi
 
 default_driver_package=""
 ko_path=""
-if [ $# -ge 1 ]; then
+if [ -n "$driver_flag" ]; then
+  ko_path="$driver_flag"
+  coyote_driver_origin="--driver"
+elif [ $# -ge 1 ]; then
   ko_path="$1"
   coyote_driver_origin="argument"
 elif [ -n "${COYOTE_DRIVER_KO:-}" ]; then

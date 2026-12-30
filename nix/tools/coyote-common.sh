@@ -732,18 +732,24 @@ coyote_check_other_fpgas() {
 }
 
 # After a rescan the endpoint must be unbound or bound to the Coyote driver
-# being loaded ($2; any supported Coyote module if empty).
+# being loaded ($2; any supported Coyote module if empty; none if "-").
 coyote_post_rescan_check() {
-  local label="$1" allowed="${2:-}" owner
+  local label="$1" allowed="${2:-}" owner expected
   if [ ! -e "/sys/bus/pci/devices/$FPGA_BDF" ]; then
     echo "ERROR: endpoint $FPGA_BDF is absent after $label." >&2
     return 1
   fi
   owner="$(coyote_bound_driver "$FPGA_BDF")"
-  if [ -n "$owner" ] && { { [ -n "$allowed" ] && [ "$owner" != "$allowed" ]; } ||
+  case "$allowed" in
+    "") expected="unbound or a Coyote driver" ;;
+    -) expected="unbound" ;;
+    *) expected="unbound or $allowed" ;;
+  esac
+  if [ -n "$owner" ] && { [ "$allowed" = - ] ||
+    { [ -n "$allowed" ] && [ "$owner" != "$allowed" ]; } ||
     { [ -z "$allowed" ] && ! coyote_supported_module "$owner"; }; }; then
-    echo "ERROR: after $label, $FPGA_BDF is bound to $owner, not unbound or" \
-      "${allowed:-a Coyote driver}. Stopping without unbinding it." >&2
+    echo "ERROR: after $label, $FPGA_BDF is bound to $owner, not $expected." \
+      "Stopping without unbinding it." >&2
     return 1
   fi
   echo "Endpoint $FPGA_BDF after $label: ${owner:-unbound}." >&2

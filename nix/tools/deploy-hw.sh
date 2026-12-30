@@ -1,6 +1,7 @@
 program_cmd="program-cli"
 image_arg=""
 driver_arg=""
+no_driver=0
 verbosity=0
 step_timeout_s=120
 program_timeout_s=3600
@@ -112,6 +113,8 @@ usage() {
   echo "  --claim-expiry <e> expiry of a new claim: never (default), 4h, or a date (--hog[=<e>] is the same)" >&2
   echo "  --no-claim        do not claim the FPGA" >&2
   echo "  --driver <ko>     Coyote driver module to load (COYOTE_DRIVER_KO); default: the site's driver package for this host" >&2
+  echo "  --no-driver       stop after programming, rediscovery and hugepages, before insmod; load the driver" >&2
+  echo "                    later with insert-driver" >&2
   echo "  -v|--verbose, -vv|--very-verbose, --timeout <sec>, --program-timeout <sec>, --program-cmd '<cmd ...>'" >&2
   coyote_hw_options_help
 }
@@ -167,6 +170,10 @@ while [ $# -gt 0 ]; do
         echo "ERROR: --driver requires a .ko path" >&2
         exit 1
       fi
+      shift
+      ;;
+    --no-driver)
+      no_driver=1
       shift
       ;;
     --program-cmd)
@@ -277,7 +284,14 @@ if [ -z "$target_platform" ]; then
 fi
 
 default_driver_package=""
-if [ -n "$driver_arg" ]; then
+driver_ko=""
+if [ "$no_driver" = 1 ]; then
+  if [ -n "$driver_arg" ]; then
+    echo "ERROR: --no-driver and --driver exclude each other." >&2
+    exit 1
+  fi
+  coyote_driver_origin="--no-driver"
+elif [ -n "$driver_arg" ]; then
   driver_ko="$driver_arg"
   coyote_driver_origin="--driver"
 elif [ -n "${COYOTE_DRIVER_KO:-}" ]; then
@@ -289,7 +303,7 @@ else
   coyote_driver_origin="package ${default_driver_package:-unknown}"
 fi
 
-if [ ! -f "$driver_ko" ]; then
+if [ "$no_driver" = 0 ] && [ ! -f "$driver_ko" ]; then
   echo "ERROR: driver module not found: ${driver_ko:-(none)} ($coyote_driver_origin)" >&2
   if [ -n "$default_driver_package" ]; then
     echo "Build it first with: $(driver_build_hint_for_target_platform "$target_platform")," \
@@ -297,19 +311,24 @@ if [ ! -f "$driver_ko" ]; then
   fi
   exit 1
 fi
-echo "Driver module: $driver_ko ($coyote_driver_origin)" >&2
-
 # All driver/endpoint checks must precede unload, reset, or programming.
-coyote_driver_preflight "$driver_ko" --before-programming
-coyote_unload_preflight
-if [[ "$image" == *rdma* || "$image" == *tcp* ]] && [ -z "${COYOTE_DRIVER_ARGS:-}" ]; then
-  echo "ERROR: network bitstream requires COYOTE_DRIVER_ARGS." >&2
-  exit 1
+if [ "$no_driver" = 1 ]; then
+  echo "Driver module: none (--no-driver); deploy-hw stops before insmod." >&2
+  coyote_unload_preflight
+  # Without a driver to load, the endpoint must stay unbound after each rescan.
+  module_name="-"
+else
+  echo "Driver module: $driver_ko ($coyote_driver_origin)" >&2
+  coyote_driver_preflight "$driver_ko" --before-programming
+  coyote_unload_preflight
+  if [[ "$image" == *rdma* || "$image" == *tcp* ]] && [ -z "${COYOTE_DRIVER_ARGS:-}" ]; then
+    echo "ERROR: network bitstream requires COYOTE_DRIVER_ARGS." >&2
+    exit 1
+  fi
+  # Set by coyote_driver_preflight.
+  # shellcheck disable=SC2154
+  module_name="$requested_module"
 fi
-
-# Set by coyote_driver_preflight.
-# shellcheck disable=SC2154
-module_name="$requested_module"
 coyote_record_other_fpgas
 
 program_cmd_argv=()
@@ -351,16 +370,18 @@ if [ "${coyote_dry_run:-0}" = 1 ]; then
   coyote_would_run sudo sysctl -w \
     "vm.nr_hugepages=${FPGA_NIX_HUGEPAGES:-${COYOTE_NIX_HUGEPAGES:-${COYOTE_HUGEPAGES:-1024}}}"
   echo "[6/7] insert driver"
-  if [[ "$image" == *tcp* ]]; then
-    coyote_would_run sudo modprobe ice
-  fi
-  if [[ "$image" == *rdma* || "$image" == *tcp* ]]; then
+  if [ "$no_driver" = 1 ]; then
+    echo "  skipped (--no-driver)"
+  elif [[ "$image" == *rdma* || "$image" == *tcp* ]]; then
+    if [[ "$image" == *tcp* ]]; then
+      coyote_would_run sudo modprobe ice
+    fi
     # shellcheck disable=SC2086
     coyote_would_run sudo insmod "$driver_ko" $COYOTE_DRIVER_ARGS
   else
     coyote_would_run sudo insmod "$driver_ko"
   fi
-  if [ "$hog_enabled" -eq 1 ]; then
+  if [ "$hog_enabled" -eq 1 ] && [ "$no_driver" = 0 ]; then
     coyote_would_run sudo fpgahog reservation verify --bdf "$FPGA_BDF"
   fi
   exit 0
@@ -397,11 +418,21 @@ run_step "[3/7] programming FPGA" "$program_timeout_s" "${program_cmd_argv[@]}" 
 run_step "[4/7] hot reset (post-program)" "$step_timeout_s" hot-reset
 coyote_post_rescan_check "the post-program hot reset" "$module_name"
 run_step "[5/7] setting hugepages" "$step_timeout_s" set-hugepages
-run_step "[6/7] inserting driver" "$step_timeout_s" insert-driver "$driver_ko" "$image"
-coyote_check_other_fpgas "driver insertion"
+if [ "$no_driver" = 1 ]; then
+  echo "[6/7] driver not loaded (--no-driver). Load it with: insert-driver --bdf $FPGA_BDF --driver <ko>"
+else
+  run_step "[6/7] inserting driver" "$step_timeout_s" insert-driver "$driver_ko" "$image"
+  coyote_check_other_fpgas "driver insertion"
+fi
 if [ "$hog_enabled" -eq 1 ]; then
-  # Reloading the driver recreates device nodes; reapply and verify enforcement.
-  "${hog_command[@]}" reservation verify --bdf "$FPGA_BDF"
+  if [ "$no_driver" = 1 ]; then
+    # The device nodes appear with the driver, so enforcement is verified only then.
+    echo "The claim's device nodes appear with the driver; after loading it, run:" \
+      "sudo fpgahog reservation verify --bdf $FPGA_BDF"
+  else
+    # Reloading the driver recreates device nodes; reapply and verify enforcement.
+    "${hog_command[@]}" reservation verify --bdf "$FPGA_BDF"
+  fi
   if [ "$release_on_success" = 1 ] && [ "$hog_state" = created ]; then
     coyote_release_claim "$hog_token"
     echo "Released the claim deploy-hw created."

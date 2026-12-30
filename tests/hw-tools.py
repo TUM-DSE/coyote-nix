@@ -424,5 +424,36 @@ class DryRun(Fixture):
         self.assert_untouched()
 
 
+class NoDriver(Fixture):
+    def test_no_driver_stops_before_insmod_and_insert_driver_finishes(self):
+        self.bind(V80, VERSAL)
+        result = self.deploy("--board", "v80", "--no-driver")
+        self.assertEqual(self.mutations(), [
+            f"rmmod {VERSAL}",
+            f"fpga-nix-hot-reset --rescan root-port {V80}",
+            f"program-fpga {self.image}",
+            f"fpga-nix-hot-reset --rescan root-port {V80}",
+            "set-hugepages ",
+        ])
+        self.assertIsNone(self.binding(V80))
+        self.assertIn("insert-driver --bdf", result.stdout)
+        self.run_tool("insert-driver", "--board", "v80", "--driver", self.ko)
+        self.assertEqual(self.mutations()[-1], f"insmod {self.ko}")
+        self.assertEqual(self.binding(V80), VERSAL)
+
+    def test_no_driver_requires_an_unbound_endpoint_after_each_rescan(self):
+        self.env["HOT_RESET_BIND"] = f"{V80} {VERSAL}"
+        result = self.deploy("--board", "v80", "--no-driver", rc=None)
+        self.assertEqual(self.mutations(), [f"fpga-nix-hot-reset --rescan root-port {V80}"])
+        self.assertIn(f"bound to {VERSAL}, not unbound.", result.stderr)
+
+    def test_no_driver_excludes_driver_and_needs_no_module(self):
+        self.deploy("--board", "v80", "--no-driver", "--driver", self.ko, rc=None)
+        self.ko.unlink()
+        result = self.deploy("--board", "v80", "--no-driver", "--dry-run")
+        self.assertIn("skipped (--no-driver)", result.stdout)
+        self.assertEqual(self.mutations(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

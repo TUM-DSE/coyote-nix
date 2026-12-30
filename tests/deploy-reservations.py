@@ -42,7 +42,21 @@ class Reservations(unittest.TestCase):
 import os, sys, json
 from pathlib import Path
 root=Path(os.environ['FIXTURE']); path=root/'state'
-a=sys.argv[1:]; action=a[1]; state=json.loads(path.read_text())
+a=sys.argv[1:]; state=json.loads(path.read_text())
+if a[0]=='status':
+    holder=state.get('owner','free')
+    print('FPGAs:')
+    print('Resource  PCI address   Driver  Claim  Enforcement')
+    print(f'v80       0000:81:00.0  -       {holder}   unlocked')
+    print('u280      0000:e1:00.0  -       free   unlocked')
+    print()
+    print('Active claims:')
+    print('Remaining                  User   Resources  Comment')
+    if state:
+        comment='deploy-hw reservation '+state['token'] if 'token' in state else 'running tests'
+        print(f"until explicitly released  {state['owner']:<5}  v80        (exclusive) {comment}")
+    sys.exit(0)
+action=a[1]
 with (root/'events').open('a') as f: f.write('hog '+action+'\\n')
 if action in ('acquire','verify'):
     assert a[a.index('--bdf')+1]=='0000:81:00.0'
@@ -212,6 +226,26 @@ coyote_check_other_fpgas() { :; }
         self.assertEqual(r.stdout,'')
         self.assertEqual(self.held()['owner'],'alice')
         r=self.run_claim('--release'); self.assertNotEqual(r.returncode,0)
+
+    def test_claim_status_and_release_subcommand(self):
+        r=self.run_claim('status','--bdf','81:00.0'); self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(r.stdout.splitlines(),['alias=v80','bdf=0000:81:00.0','holder=free','token='])
+        token=self.run_claim('--bdf','81:00.0').stdout.strip()
+        r=self.run_claim('status','--bdf','81:00.0'); self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(r.stdout.splitlines()[2:],['holder=me','token='+token])
+        self.state.write_text('{"owner":"alice"}')
+        r=self.run_claim('status','--bdf','81:00.0')
+        self.assertEqual(r.stdout.splitlines()[2:],['holder=alice','token='])
+        self.state.write_text(json.dumps({'owner':'me','token':token}))
+        r=self.run_claim('release','--token',token); self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(self.held(),{})
+
+    def test_no_driver_keeps_the_claim_without_verifying_it(self):
+        r=self.run_deploy('--no-driver'); self.assertEqual(r.returncode,0,r.stderr)
+        self.assertNotIn('insert-driver',self.log())
+        self.assertNotIn('hog verify',self.log())
+        self.assertEqual(self.held()['token'],TOKEN)
+        self.assertIn('reservation verify --bdf 0000:81:00.0',r.stdout)
 
 
 if __name__=='__main__': unittest.main()

@@ -173,8 +173,13 @@ deploy-hw --board v80 baseline.pdi
 claim --release --token "$token"
 ```
 
-The token is printed on stdout and the release command on stderr. If you
-already hold the FPGA, `claim` claims nothing new and prints no token.
+The token is printed on stdout as one line and the release command on stderr.
+If you already hold the FPGA, `claim` claims nothing new and prints no token.
+`claim release --token <uuid>` (or `claim --release --token <uuid>`) releases
+only the claim created with that token. `claim status --board <name>` prints
+`alias=`, `bdf=`, then a `holder=` (a user, or `free`) and `token=` line per
+claim; the token is empty for a claim made without one, such as a plain
+`fpgahog claim`.
 
 `deploy-hw` claims the FPGA before changing anything:
 
@@ -185,6 +190,13 @@ already hold the FPGA, `claim` claims nothing new and prints no token.
   command, and releases it on failure, including handled INT/TERM/HUP signals.
   `--release` also releases it on success.
 - `--no-claim` skips claiming.
+
+`deploy-hw --no-driver` stops after programming, rediscovery and hugepages,
+before `insmod`; the endpoint must stay unbound after each rescan. The caller can
+run its own checks and then load the driver with
+`insert-driver --board <name> --driver <ko>`. A claim is kept as usual, but its
+enforcement is verified only once the driver has created the device nodes:
+run `sudo fpgahog reservation verify --bdf <bdf>` after loading it.
 
 Ownership is the fpgahog token: `deploy-hw` and `claim --release` release only
 the claim created with their token, never a reused one. Acquisition is atomic,
