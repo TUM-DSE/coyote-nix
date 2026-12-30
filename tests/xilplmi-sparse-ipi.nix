@@ -5,19 +5,11 @@
 {
   pkgs,
   toolData,
+  vendorSources,
 }:
 let
-  vendor = pkgs.requireFile {
-    name = "xilplmi-vendor-2025.1.tar";
-    sha256 = "8c21c491449ce4f18d28c92611057f33a586b838c7d0a8607519fda1f4d163ea";
-    message = "Import the Vivado 2025.1 xilplmi_v2_2 archive; see lib/xilplmiSparseIpiToolData.nix.";
-  };
-  # The IPI driver version selected by the 2025.1 native build (ipipsu_v2_17).
-  driverHeader = pkgs.requireFile {
-    name = "xipipsu.h";
-    sha256 = "f163a3ddd5573b7c02666285779f430d8fd3aabb29d97839eb6165bd0aed13f5";
-    message = "Import the Vivado 2025.1 ipipsu_v2_17 src/xipipsu.h with nix-store --add-fixed sha256.";
-  };
+  vendor = vendorSources.xilplmiArchive;
+  driverHeader = vendorSources.ipipsuHeader;
 in
 pkgs.runCommand "xilplmi-sparse-ipi-regression"
   {
