@@ -437,17 +437,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1798630671,
-        "narHash": "sha256-7ZqVPDGHKnXzuLlMlXZU9yFr6ZDKzARE6LP1U2mYHfg=",
+        "lastModified": 1798631171,
+        "narHash": "sha256-47sux5aRkmuYeAI/dJbxPiJ0CfT0s3AFqovsJ81uLGo=",
         "owner": "taugoust",
         "repo": "fpgahog",
-        "rev": "50ca677368bb3d848e9ce696e0414cfeaa84e785",
+        "rev": "982f429e3c677b9a79642e42f683276cd1080ff1",
         "type": "github"
       },
       "original": {
         "owner": "taugoust",
         "repo": "fpgahog",
-        "rev": "50ca677368bb3d848e9ce696e0414cfeaa84e785",
+        "rev": "982f429e3c677b9a79642e42f683276cd1080ff1",
         "type": "github"
       }
     },

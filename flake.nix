@@ -5,10 +5,11 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
     flake-utils.url = "github:numtide/flake-utils";
     fpgahog = {
-      # taugoust/fpgahog#1: reservation acquire accepts missing device nodes on
-      # an unbound board, and release drops locks of nodes the driver removed.
-      # Repin to fpgahog main once it is merged.
-      url = "github:taugoust/fpgahog/50ca677368bb3d848e9ce696e0414cfeaa84e785";
+      # The 0.5.0 line that the hosts run (state v5; halalboro/fpgahog fpga),
+      # plus taugoust/fpgahog#2: reservation acquire accepts missing device
+      # nodes on an unbound board, and release drops locks of nodes the driver
+      # removed. Repin once #2 is merged.
+      url = "github:taugoust/fpgahog/982f429e3c677b9a79642e42f683276cd1080ff1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     fpga-nix = {
