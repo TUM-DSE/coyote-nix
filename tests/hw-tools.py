@@ -379,14 +379,18 @@ class DryRun(Fixture):
         result = self.deploy("--board", "v80", "--dry-run")
         self.assert_untouched()
         self.assertEqual(self.binding(V80), VERSAL)
+        power = self.sys / "bus/pci/devices" / V80_PORT / "power/control"
+        self.assertEqual(power.read_text(), "auto\n")
         lines = result.stdout.splitlines()
         expected = [
             f"would run: sudo rmmod {VERSAL}",
+            f"would run: echo on | sudo tee {power}",
             f"would run: hot-reset --rescan root-port {V80}",
             f"would run: program-fpga {self.image}",
             f"would run: hot-reset --rescan root-port {V80}",
             "would run: sudo sysctl -w vm.nr_hugepages=1024",
             f"would run: sudo insmod {self.ko}",
+            f"would run: echo auto | sudo tee {power}",
         ]
         self.assertEqual([line for line in lines if line.startswith("would run:")], expected)
         self.assertIn(f"hot reset of port {V80_PORT}, then rescan", result.stdout)

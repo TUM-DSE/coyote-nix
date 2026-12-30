@@ -21,14 +21,18 @@ root_port_power_pending=0
 # from the pre-program hot reset until the driver is inserted, then restores
 # the previous value, also on failure or a signal. The port is the board's
 # root port (checked to be the endpoint's parent) or else the endpoint's parent.
-hold_root_port_power() {
-  local current
+resolve_root_port_power() {
   if [ -n "${FPGA_ROOT_PORT:-}" ]; then
     root_port="$(coyote_normalize_bdf "$FPGA_ROOT_PORT")" || return 1
   else
     root_port="$(basename "$(dirname "$(readlink -f "/sys/bus/pci/devices/$FPGA_BDF")")")"
   fi
   root_port_power="/sys/bus/pci/devices/$root_port/power/control"
+}
+
+hold_root_port_power() {
+  local current
+  resolve_root_port_power || return 1
   if [ ! -e "$root_port_power" ]; then
     echo "Note: $root_port has no runtime PM control; not holding it runtime-active." >&2
     return 0
@@ -373,6 +377,17 @@ if [ "${coyote_dry_run:-0}" = 1 ]; then
     echo "  no Coyote driver is bound to $FPGA_BDF; nothing to unload"
   fi
   mapfile -t hot_reset_args < <(coyote_hot_reset_args)
+  resolve_root_port_power
+  root_port_power_orig=""
+  if [ ! -e "$root_port_power" ]; then
+    echo "root port $root_port has no runtime PM control; not held runtime-active"
+  elif [ "$(<"$root_port_power")" = on ]; then
+    echo "root port $root_port is already runtime-active (power/control on); left alone"
+  else
+    root_port_power_orig="$(<"$root_port_power")"
+    echo "hold root port $root_port runtime-active until the driver is inserted"
+    printf 'would run: echo on | sudo tee %q\n' "$root_port_power"
+  fi
   echo "[2/7] hot reset of port $(coyote_parent_port), then rescan"
   coyote_would_run hot-reset "${hot_reset_args[@]}" "$FPGA_BDF"
   echo "[3/7] program the FPGA"
@@ -395,6 +410,10 @@ if [ "${coyote_dry_run:-0}" = 1 ]; then
     coyote_would_run sudo insmod "$driver_ko" $COYOTE_DRIVER_ARGS
   else
     coyote_would_run sudo insmod "$driver_ko"
+  fi
+  if [ -n "$root_port_power_orig" ]; then
+    echo "restore root port $root_port (also on failure)"
+    printf 'would run: echo %q | sudo tee %q\n' "$root_port_power_orig" "$root_port_power"
   fi
   if [ "$hog_enabled" -eq 1 ]; then
     coyote_would_run sudo fpgahog reservation verify --bdf "$FPGA_BDF"

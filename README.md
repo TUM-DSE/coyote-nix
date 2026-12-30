@@ -589,8 +589,8 @@ doctor-cluster-config, or pass a driver built for the running kernel.
 `--dry-run` (on `deploy-hw`, `insert-driver`, `unload-driver`, `program-cli` and
 `hot-reset`) runs the tool's read-only checks (arguments, image kind, driver
 vermagic and aliases, endpoint, root port and bindings) and prints every command
-that would change the host or the board (claim, `rmmod`, hot reset and rescan,
-programming, hugepages, `insmod`) without running it. It fails where a real run
+that would change the host or the board (claim, `rmmod`, the root port's
+`power/control`, hot reset and rescan, programming, hugepages, `insmod`) without running it. It fails where a real run
 would fail. fpga-nix's `hot-reset` has no dry run, so its own reset-domain checks
 run only in a real run; the dry run prints the command and checks that the
 endpoint is unbound. `program-cli --dry-run` does not enter the Xilinx dev shell.
