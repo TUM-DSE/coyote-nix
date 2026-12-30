@@ -595,6 +595,12 @@ would fail. fpga-nix's `hot-reset` has no dry run, so its own reset-domain check
 run only in a real run; the dry run prints the command and checks that the
 endpoint is unbound. `program-cli --dry-run` does not enter the Xilinx dev shell.
 
+From the first `hot-reset` until `insert-driver` has returned, `deploy-hw` holds the
+FPGA's root port runtime-active (`power/control=on`; the board's root port, or the
+endpoint's parent without `--board`) and then restores the previous value, also on
+failure or a signal. A suspended port reads `ffff` for the endpoint, which can then
+vanish or come back without its BARs.
+
 It is only for full-device programming. Do not pass a U280 application `.bin` to `deploy-hw`; unsupported image types are rejected during preflight before the driver is unloaded or any hardware action begins.
 
 ### Board facts
