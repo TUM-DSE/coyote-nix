@@ -8,12 +8,75 @@ hog_expiry=never
 hog_token=""
 hog_receipt=""
 hog_command=()
+root_port=""
+root_port_power=""
+root_port_power_orig=""
+root_port_power_pending=0
+
+# Programming and rediscovery need the FPGA's root port runtime-active: a
+# suspended port returns ffff for the endpoint's config space, so the endpoint
+# can vanish or come back without its BARs. fpga-nix's hot-reset holds the port
+# only during its own reset and rescan; deploy-hw holds it (power/control=on)
+# from the pre-program hot reset until the driver is inserted, then restores
+# the previous value, also on failure or a signal. The port is the board's
+# root port (checked to be the endpoint's parent) or else the endpoint's parent.
+hold_root_port_power() {
+  local current
+  if [ -n "${FPGA_ROOT_PORT:-}" ]; then
+    root_port="$(coyote_normalize_bdf "$FPGA_ROOT_PORT")" || return 1
+  else
+    root_port="$(basename "$(dirname "$(readlink -f "/sys/bus/pci/devices/$FPGA_BDF")")")"
+  fi
+  root_port_power="/sys/bus/pci/devices/$root_port/power/control"
+  if [ ! -e "$root_port_power" ]; then
+    echo "Note: $root_port has no runtime PM control; not holding it runtime-active." >&2
+    return 0
+  fi
+  current="$(<"$root_port_power")"
+  root_port_power_orig="$current"
+  [ "$current" != on ] || return 0
+  echo "Holding root port $root_port runtime-active (power/control $current -> on)." >&2
+  root_port_power_pending=1
+  echo on | sudo tee "$root_port_power" >/dev/null || return 1
+  if [ "$(<"$root_port_power")" != on ]; then
+    echo "ERROR: cannot set power/control=on for $root_port." >&2
+    return 1
+  fi
+}
+
+# A root-port rescan re-adds the port; fpga-nix then holds it on again, so the
+# expected value here is on. Anything else is someone else's change: keep it.
+restore_root_port_power() {
+  local current
+  [ "$root_port_power_pending" -eq 1 ] || return 0
+  if [ ! -e "$root_port_power" ]; then
+    echo "ERROR: $root_port is gone; cannot restore power/control=$root_port_power_orig." >&2
+    return 1
+  fi
+  current="$(<"$root_port_power")"
+  if [ "$current" = on ]; then
+    echo "$root_port_power_orig" | sudo tee "$root_port_power" >/dev/null || return 1
+    current="$(<"$root_port_power")"
+  fi
+  if [ "$current" != "$root_port_power_orig" ]; then
+    echo "ERROR: power/control of $root_port is $current, not $root_port_power_orig;" \
+      "not overwriting a concurrent change." >&2
+    return 1
+  fi
+  root_port_power_pending=0
+  echo "Restored power/control=$root_port_power_orig on root port $root_port." >&2
+}
 
 # Armed before acquisition: even a failed acquire may have persisted its claim.
 # A token release is idempotent and cannot release a reused/pre-existing claim.
-cleanup_hog() {
+cleanup_deploy() {
   local rc=$?
   trap - EXIT INT TERM HUP
+  if ! restore_root_port_power; then
+    echo "ERROR: power/control of root port $root_port not restored. Restore it with:" >&2
+    printf '  echo %q | sudo tee %q\n' "$root_port_power_orig" "$root_port_power" >&2
+    [ "$rc" -ne 0 ] || rc=1
+  fi
   if [ "$rc" -ne 0 ] && [ -n "$hog_token" ]; then
     echo "Deployment failed; releasing its new FPGA reservation." >&2
     if ! "${hog_command[@]}" reservation release --token "$hog_token"; then
@@ -272,7 +335,7 @@ if [ "$hog_enabled" -eq 1 ]; then
     sudo -v
     hog_command=(sudo -n "$hog_binary")
   fi
-  trap cleanup_hog EXIT
+  trap cleanup_deploy EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
@@ -295,11 +358,17 @@ log_v "Timeouts: step=${step_timeout_s}s program=${program_timeout_s}s"
 log_vv "Program command: ${program_cmd_argv[*]}"
 
 run_step "[1/7] unloading driver" "$step_timeout_s" unload-driver
+trap cleanup_deploy EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+hold_root_port_power
 run_step "[2/7] hot reset (pre-program)" "$step_timeout_s" hot-reset
 run_step "[3/7] programming FPGA" "$program_timeout_s" "${program_cmd_argv[@]}" "$image"
 run_step "[4/7] hot reset (post-program)" "$step_timeout_s" hot-reset
 run_step "[5/7] setting hugepages" "$step_timeout_s" set-hugepages
 run_step "[6/7] inserting driver" "$step_timeout_s" insert-driver "$driver_ko" "$image"
+restore_root_port_power
 if [ "$hog_enabled" -eq 1 ]; then
   # Reloading the driver recreates device nodes; reapply and verify enforcement.
   "${hog_command[@]}" reservation verify --bdf "$FPGA_BDF"
