@@ -10,15 +10,12 @@
       # nodes on an unbound board, and release drops locks of nodes the driver
       # removed, and enforcement/verify follow the bound Coyote driver's node
       # names (legacy coyote_fpga_* or isolated coyote_<family>_fpga_*).
-      # Repin once #2 is merged.
-      url = "github:taugoust/fpgahog/89ee83102568cb9ebaa272af214c125a0bd935b1";
+      url = "github:taugoust/fpgahog/develop";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     fpga-nix = {
-      # fpga-nix #2 (tool-data overlays) merged with #4 (hot-reset root-port
-      # rescan), branch integrate/tool-data-overlay-hot-reset. Repin to fpga-nix
-      # main once both are merged.
-      url = "github:TUM-DSE/fpga-nix/9e1b273a2b4ac7972de1615aa2015833eaeb883b";
+      # Tool-data overlays (#2) and the hot-reset root-port rescan (#4).
+      url = "github:TUM-DSE/fpga-nix/develop";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
       inputs.fpgahog.follows = "fpgahog";
@@ -30,9 +27,9 @@
     };
     # The site whose Xilinx installation and boards the examples are built
     # for. Override it with `inputs.coyote-nix.inputs.site.follows`.
-    # doctor-cluster-xilinx #15 (board facts: root port, rescan method, UARTs,
-    # other FPGAs; includes #14). Repin to its main once both are merged.
-    site.url = "github:TUM-DSE/doctor-cluster-xilinx/ebc5c54fb73a8c87f4202c27b69409b3ffeaa39c";
+    # Board facts with root port, rescan method, UARTs and other FPGAs
+    # (doctor-cluster-xilinx #14, #15).
+    site.url = "github:TUM-DSE/doctor-cluster-xilinx/develop";
     coyoteDriver = {
       url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
       flake = false;
