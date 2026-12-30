@@ -4,23 +4,27 @@ driver_arg=""
 verbosity=0
 step_timeout_s=120
 program_timeout_s=3600
-hog_enabled=0
+# deploy-hw claims the FPGA with fpgahog unless --no-claim. A claim the caller
+# already holds (for example from `claim`) is reused and left alone. A claim
+# deploy-hw creates is kept on success and released on failure, or also on
+# success with --release. Ownership is the fpgahog token: a token release
+# cannot release a reused claim.
+hog_enabled=1
 hog_expiry=never
+release_on_success=0
 hog_token=""
 hog_receipt=""
+# acquiring, created or reused.
+hog_state=""
 hog_command=()
 
 # Armed before acquisition: even a failed acquire may have persisted its claim.
-# A token release is idempotent and cannot release a reused/pre-existing claim.
 cleanup_hog() {
   local rc=$?
   trap - EXIT INT TERM HUP
-  if [ "$rc" -ne 0 ] && [ -n "$hog_token" ]; then
-    echo "Deployment failed; releasing its new FPGA reservation." >&2
-    if ! "${hog_command[@]}" reservation release --token "$hog_token"; then
-      echo "ERROR: reservation cleanup failed. Recover with:" >&2
-      printf '  sudo %q reservation release --token %q\n' "$hog_binary" "$hog_token" >&2
-    fi
+  if [ "$rc" -ne 0 ] && [ -n "$hog_token" ] && [ "$hog_state" != reused ]; then
+    echo "Deployment failed; releasing the FPGA claim it created." >&2
+    coyote_release_claim "$hog_token" || true
   fi
   exit "$rc"
 }
@@ -102,7 +106,11 @@ run_step() {
 
 usage() {
   echo "Usage: deploy-hw [options] image.bit|image.pdi" >&2
-  echo "  --hog[=<expiry>]  Reserve this FPGA exclusively; default is no expiry. Keep on success, release new reservation on failure." >&2
+  echo "  Claims the FPGA with fpgahog first: reuses a claim you hold and leaves it alone; otherwise" >&2
+  echo "  claims it, keeps the claim on success and releases it on failure." >&2
+  echo "  --release         also release the claim deploy-hw created on success" >&2
+  echo "  --claim-expiry <e> expiry of a new claim: never (default), 4h, or a date (--hog[=<e>] is the same)" >&2
+  echo "  --no-claim        do not claim the FPGA" >&2
   echo "  --driver <ko>     Coyote driver module to load (COYOTE_DRIVER_KO); default: the site's driver package for this host" >&2
   echo "  -v|--verbose, -vv|--very-verbose, --timeout <sec>, --program-timeout <sec>, --program-cmd '<cmd ...>'" >&2
   coyote_hw_options_help
@@ -119,13 +127,30 @@ while [ $# -gt 0 ]; do
       hog_expiry=never
       shift
       ;;
-    --hog=*)
+    --hog=* | --claim-expiry=*)
       hog_enabled=1
-      hog_expiry="${1#--hog=}"
+      hog_expiry="${1#*=}"
       if [ -z "$hog_expiry" ]; then
-        echo "ERROR: --hog= requires an expiry (for example --hog=4h)." >&2
+        echo "ERROR: ${1%%=*} requires an expiry (for example ${1%%=*}=4h)." >&2
         exit 1
       fi
+      shift
+      ;;
+    --claim-expiry)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --claim-expiry requires an expiry (for example 4h)." >&2
+        exit 1
+      fi
+      hog_enabled=1
+      hog_expiry="$2"
+      shift 2
+      ;;
+    --no-claim)
+      hog_enabled=0
+      shift
+      ;;
+    --release)
+      release_on_success=1
       shift
       ;;
     --driver)
@@ -299,8 +324,10 @@ fi
 if [ "${coyote_dry_run:-0}" = 1 ]; then
   echo "Dry run: the checks passed. deploy-hw would run, in order:"
   if [ "$hog_enabled" -eq 1 ]; then
-    command -v fpgahog >/dev/null || { echo "ERROR: --hog requires fpgahog." >&2; exit 1; }
-    coyote_would_run sudo fpgahog reservation acquire --bdf "$FPGA_BDF" --token "<new UUID>" \
+    coyote_fpgahog_binary >/dev/null
+    echo "claim (reuses a claim you hold and leaves it alone; otherwise a new claim," \
+      "released on failure$([ "$release_on_success" = 0 ] || echo " and on success"))"
+    coyote_would_run sudo fpgahog reservation acquire --bdf "$FPGA_BDF" --token NEW-UUID \
       --expiry "$hog_expiry"
   fi
   echo "[1/7] unload driver"
@@ -340,27 +367,19 @@ if [ "${coyote_dry_run:-0}" = 1 ]; then
 fi
 
 if [ "$hog_enabled" -eq 1 ]; then
-  hog_binary="$(command -v fpgahog)" || { echo "ERROR: --hog requires fpgahog." >&2; exit 1; }
+  coyote_fpgahog_setup
   hog_token="$(uuidgen)"
-  if [ "$EUID" -eq 0 ]; then
-    hog_command=("$hog_binary")
-  else
-    # Authenticate before acquisition; cleanup must never hang waiting for input.
-    sudo -v
-    hog_command=(sudo -n "$hog_binary")
-  fi
+  hog_state=acquiring
   trap cleanup_hog EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
-  if hog_receipt="$("${hog_command[@]}" reservation acquire --bdf "$FPGA_BDF" --token "$hog_token" --expiry "$hog_expiry")"; then
-    printf -v hog_release_binary '%q' "$hog_binary"
-    hog_receipt="${hog_receipt//sudo fpgahog/sudo $hog_release_binary}"
-    printf '%s\n' "$hog_receipt"
-  else
-    rc=$?
-    printf '%s\n' "$hog_receipt" >&2
-    exit "$rc"
+  coyote_acquire_claim "$hog_token" "$hog_expiry"
+  # Set by coyote_acquire_claim.
+  # shellcheck disable=SC2154
+  hog_state="$coyote_claim_state" hog_receipt="$coyote_claim_receipt"
+  if [ "$hog_state" = reused ]; then
+    echo "Using the claim you already hold on $FPGA_BDF; deploy-hw leaves it alone."
   fi
 fi
 
@@ -383,6 +402,13 @@ coyote_check_other_fpgas "driver insertion"
 if [ "$hog_enabled" -eq 1 ]; then
   # Reloading the driver recreates device nodes; reapply and verify enforcement.
   "${hog_command[@]}" reservation verify --bdf "$FPGA_BDF"
-  printf '%s\n' "$hog_receipt"
+  if [ "$release_on_success" = 1 ] && [ "$hog_state" = created ]; then
+    coyote_release_claim "$hog_token"
+    echo "Released the claim deploy-hw created."
+  elif [ "$release_on_success" = 1 ]; then
+    echo "Not releasing the claim you already held: deploy-hw did not create it."
+  else
+    printf '%s\n' "$hog_receipt"
+  fi
 fi
 echo "[7/7] complete."

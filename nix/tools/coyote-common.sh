@@ -770,3 +770,58 @@ coyote_hot_reset_args() {
     printf '%s\n' --rescan "${coyote_fact_value[rescan]:-$FPGA_NIX_HOT_RESET_RESCAN_METHOD}"
   fi
 }
+
+# FPGA claims through fpgahog's token-owned reservations.
+coyote_fpgahog_binary() {
+  command -v fpgahog || {
+    echo "ERROR: claiming the FPGA needs fpgahog on PATH (deploy-hw: or pass --no-claim)." >&2
+    return 1
+  }
+}
+
+# Sets hog_binary and hog_command (sudo unless root).
+coyote_fpgahog_setup() {
+  hog_binary="$(coyote_fpgahog_binary)" || return 1
+  if [ "$EUID" -eq 0 ]; then
+    hog_command=("$hog_binary")
+  else
+    # Authenticate first: a cleanup must never wait for a password.
+    sudo -v
+    hog_command=(sudo -n "$hog_binary")
+  fi
+}
+
+# Acquire an exclusive claim on FPGA_BDF with token $1 and expiry $2. Sets
+# coyote_claim_state to created or reused and coyote_claim_receipt.
+coyote_acquire_claim() {
+  local token="$1" expiry="$2" receipt rc release_binary
+  if receipt="$("${hog_command[@]}" reservation acquire --bdf "$FPGA_BDF" --token "$token" \
+    --expiry "$expiry")"; then
+    printf -v release_binary '%q' "$hog_binary"
+    receipt="${receipt//sudo fpgahog/sudo $release_binary}"
+    printf '%s\n' "$receipt"
+  else
+    rc=$?
+    printf '%s\n' "$receipt" >&2
+    return "$rc"
+  fi
+  # fpgahog reuses an exclusive claim the caller already holds. Its output may
+  # start with maintenance messages, so look for the receipt line.
+  # shellcheck disable=SC2034
+  if grep -q '^Reusing reservation ' <<<"$receipt"; then
+    coyote_claim_state=reused
+  else
+    coyote_claim_state=created
+  fi
+  # shellcheck disable=SC2034
+  coyote_claim_receipt="$receipt"
+}
+
+# Release only the claim created with token $1.
+coyote_release_claim() {
+  if ! "${hog_command[@]}" reservation release --token "$1"; then
+    echo "ERROR: releasing the claim failed. Recover with:" >&2
+    printf '  sudo %q reservation release --token %q\n' "$hog_binary" "$1" >&2
+    return 1
+  fi
+}

@@ -100,7 +100,7 @@ exit "${INSMOD_RC:-0}"
         (self.sys / "module" / owner).mkdir(parents=True, exist_ok=True)
 
     def run_tool(self, tool, rc=None):
-        args = {"insert-driver": [str(self.ko)], "deploy-hw": [str(self.image)],
+        args = {"insert-driver": [str(self.ko)], "deploy-hw": ["--no-claim", str(self.image)],
                 "unload-driver": []}[tool]
         result = subprocess.run([str(self.bin / tool), *args], env=self.env,
                                 text=True, capture_output=True, timeout=10)

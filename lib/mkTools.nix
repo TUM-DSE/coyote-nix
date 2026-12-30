@@ -123,6 +123,13 @@ rec {
     body = builtins.readFile ../nix/tools/deploy-hw.sh;
   };
 
+  claim = mkTool {
+    name = "claim";
+    description = "Claim an FPGA with fpgahog for several deployments: claim --board NAME";
+    runtimeInputs = [ pkgs.util-linux ] ++ pkgs.lib.optional (fpgahogPackage != null) fpgahogPackage;
+    body = builtins.readFile ../nix/tools/claim.sh;
+  };
+
   reconfigure-app = pkgs.stdenv.mkDerivation {
     pname = "coyote-reconfigure-app";
     version = "0.1.0";
@@ -215,6 +222,7 @@ rec {
     checkXilinxEnv
     program-cli
     deploy-hw
+    claim
     reconfigure-app
     unload-driver
     hot-reset

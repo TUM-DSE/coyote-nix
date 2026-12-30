@@ -176,7 +176,8 @@ done''')
         return dict(line.split("=", 1) for line in lines)
 
     def deploy(self, *args, rc=0):
-        return self.run_tool("deploy-hw", *args, self.image, rc=rc)
+        # Claims are covered by deploy-reservations.py.
+        return self.run_tool("deploy-hw", "--no-claim", *args, self.image, rc=rc)
 
 
 class BoardFacts(Fixture):

@@ -161,28 +161,45 @@ Coyote checkout and `examples` to build a subset.
 The flake pins `github:taugoust/fpgahog` and includes its runtime package in the
 repository's default development shell and shells created by the flake's
 `lib.mkCoyoteDevShell`. This only makes `fpgahog` available; entering a shell
-never claims hardware or changes device permissions. Claims remain explicit.
+never claims hardware or changes device permissions.
 
-`deploy-hw --hog image.pdi` acquires an exclusive reservation for `FPGA_BDF`
-with no expiry; `--hog=4h` (or `--hog='<future date>'`) sets an expiry. Acquisition
-is atomic and uses the FPGA inventory configured in `fpgahog`, not a guessed
-board alias. Conflicts identify the owner and stop before hardware operations.
-After successful deployment the reservation remains and a release command is
-printed. Existing exclusive reservations belonging to the caller are reused
-without changing their expiry.
+`claim` (in the Xilinx dev shells, and `nix run .#claim`) claims an FPGA
+exclusively with no expiry, for example for several deployments in a row:
 
-On failure, including handled INT/TERM/HUP signals, deployment releases only
-its newly created reservation. It never releases a reused reservation. After
-driver insertion it reapplies and verifies enforcement. Missing configured
-nodes/cables or failed enforcement fail the deployment. Without `--hog`, the
-existing deployment behavior is unchanged.
+```sh
+token="$(claim --board v80)"      # or --bdf <bdf>; --expiry 4h for a timed claim
+deploy-hw --board v80 shell.pdi
+deploy-hw --board v80 baseline.pdi
+claim --release --token "$token"
+```
+
+The token is printed on stdout and the release command on stderr. If you
+already hold the FPGA, `claim` claims nothing new and prints no token.
+
+`deploy-hw` claims the FPGA before changing anything:
+
+- If you already hold an exclusive claim on it (for example from `claim`),
+  `deploy-hw` uses it and leaves it alone, also on failure and with `--release`.
+- Otherwise it claims it (expiry `--claim-expiry <e>`, default never; `--hog[=<e>]`
+  is the older spelling). It keeps the claim on success and prints a release
+  command, and releases it on failure, including handled INT/TERM/HUP signals.
+  `--release` also releases it on success.
+- `--no-claim` skips claiming.
+
+Ownership is the fpgahog token: `deploy-hw` and `claim --release` release only
+the claim created with their token, never a reused one. Acquisition is atomic,
+uses the FPGA inventory configured in `fpgahog` (matched by BDF, not a guessed
+alias), and stops before any hardware operation if someone else holds the FPGA
+or the host, naming the owner. A board without a driver may lack its device
+nodes when it is claimed; after driver insertion `deploy-hw` reapplies and
+verifies enforcement, and missing nodes or cables then fail the deployment.
 
 Reservation operations use `sudo` unless already root. Authentication is
 requested before acquisition; cleanup is non-interactive. If privileges expire
 or cleanup otherwise fails, an explicit recovery command is printed. SIGKILL,
 power loss, or a host crash cannot run shell cleanup; use the printed release
 command (or the reservation token in `fpgahog status --verbose`) to recover.
-This opt-in flag does not prevent root from bypassing reservations.
+Claims do not prevent root from bypassing them.
 
 Consumers receive the tool after updating their `coyote-nix` input pin. The
 builder accepts `fpgahogPackage` to override the package, or `null` to omit it.

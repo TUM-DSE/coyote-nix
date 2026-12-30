@@ -5,7 +5,10 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
     flake-utils.url = "github:numtide/flake-utils";
     fpgahog = {
-      url = "github:taugoust/fpgahog/main";
+      # taugoust/fpgahog#1: reservation acquire accepts missing device nodes on
+      # an unbound board, and release drops locks of nodes the driver removed.
+      # Repin to fpgahog main once it is merged.
+      url = "github:taugoust/fpgahog/50ca677368bb3d848e9ce696e0414cfeaa84e785";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     fpga-nix = {
@@ -1470,6 +1473,19 @@
             };
           }
         );
+
+        # `nix run .#claim -- --board v80`: claim an FPGA of the site's hosts.
+        packages.claim =
+          (coyoteNixLib.mkTools {
+            inherit pkgs;
+            coyoteRoot = coyote;
+            inherit (site.lib) xilinxShareRoot;
+          }).claim;
+        apps.claim = {
+          type = "app";
+          program = "${self.packages.${system}.claim}/bin/claim";
+          meta.description = "Claim an FPGA with fpgahog for several deployments";
+        };
 
         apps.test-examples = {
           type = "app";
