@@ -1120,7 +1120,14 @@
         ];
         # These checks evaluate packages whose supported host is x86_64 only.
         x86Check = name: if system == "x86_64-linux" then name else null;
-        xilplmiSparseIpiToolData = import ./lib/xilplmiSparseIpiToolData.nix { inherit pkgs; };
+        xilplmiVendorSources = import ./lib/xilplmiVendorSources.nix {
+          inherit pkgs;
+          inherit (site.lib) xilinxShareRoot;
+        };
+        xilplmiSparseIpiToolData = import ./lib/xilplmiSparseIpiToolData.nix {
+          inherit pkgs;
+          vendorSources = xilplmiVendorSources;
+        };
       in
       {
         checks.coyote-source-delta =
@@ -1360,6 +1367,7 @@
         checks.xilplmi-sparse-ipi-regression = import ./tests/xilplmi-sparse-ipi.nix {
           inherit pkgs;
           toolData = xilplmiSparseIpiToolData;
+          vendorSources = xilplmiVendorSources;
         };
 
         packages.coyote-driver-qualification =
