@@ -5,6 +5,10 @@
 
 let
   python = pkgs.python3.withPackages (ps: [ ps.jinja2 ]);
+  # Coyote sources that generate the QDMA C2H CRC in every V80 static (the
+  # CPM5 checks it with the Gen4x16 controller as well as the Gen5x8 one).
+  # Older sources generate it for Gen5 statics only.
+  v80C2hCrcAllGenerations = builtins.pathExists "${coyoteRoot}/tests/v80_c2h_crc/check.py";
   fakeXilinxTools = pkgs.runCommand "coyote-source-check-fake-xilinx-tools" { } ''
     mkdir -p "$out/bin"
     for tool in vivado xsc vitis_hls; do
@@ -178,8 +182,10 @@ let
         }
 
         render_static_crc_case static-crc-gen4 4
-        grep -F ".GENERATE_CRC(1'b0)" \
-          "$TMPDIR/static-crc-gen4/coyote-resident-service-control-fixture_static/hdl/static/static_top.sv" >/dev/null
+        ${pkgs.lib.optionalString v80C2hCrcAllGenerations ''
+          grep -F ".GENERATE_CRC(1'b1)" \
+            "$TMPDIR/static-crc-gen4/coyote-resident-service-control-fixture_static/hdl/static/static_top.sv" >/dev/null
+        ''}
         render_static_crc_case static-crc-gen5 5
         grep -F ".GENERATE_CRC(1'b1)" \
           "$TMPDIR/static-crc-gen5/coyote-resident-service-control-fixture_static/hdl/static/static_top.sv" >/dev/null
