@@ -5,6 +5,10 @@
 
 let
   python = pkgs.python3.withPackages (ps: [ ps.jinja2 ]);
+  # Coyote sources that generate the QDMA C2H CRC in every V80 static (the
+  # CPM5 checks it with the Gen4x16 controller as well as the Gen5x8 one).
+  # Older sources generate it for Gen5 statics only.
+  v80C2hCrcAllGenerations = builtins.pathExists "${coyoteRoot}/tests/v80_c2h_crc/check.py";
   fakeXilinxTools = pkgs.runCommand "coyote-source-check-fake-xilinx-tools" { } ''
     mkdir -p "$out/bin"
     for tool in vivado xsc vitis_hls; do
@@ -178,8 +182,10 @@ let
         }
 
         render_static_crc_case static-crc-gen4 4
-        grep -F ".GENERATE_CRC(1'b0)" \
-          "$TMPDIR/static-crc-gen4/coyote-resident-service-control-fixture_static/hdl/static/static_top.sv" >/dev/null
+        ${pkgs.lib.optionalString v80C2hCrcAllGenerations ''
+          grep -F ".GENERATE_CRC(1'b1)" \
+            "$TMPDIR/static-crc-gen4/coyote-resident-service-control-fixture_static/hdl/static/static_top.sv" >/dev/null
+        ''}
         render_static_crc_case static-crc-gen5 5
         grep -F ".GENERATE_CRC(1'b1)" \
           "$TMPDIR/static-crc-gen5/coyote-resident-service-control-fixture_static/hdl/static/static_top.sv" >/dev/null
@@ -814,6 +820,29 @@ let
         touch "$out"
       '';
 
+  # Peer link: two Aurora transports over a behavioral Aurora link (frame
+  # delivery, flow control, every epoch-ending loss), and the byte-lane wire
+  # contract. Present only in Coyote sources with the peer link.
+  peerLinkSources = builtins.pathExists "${coyoteRoot}/hw/tests/peer/run_peer_aurora_transport_test.sh";
+  peerTransportSimulation =
+    pkgs.runCommand "coyote-peer-aurora-transport-simulation"
+      {
+        nativeBuildInputs = [
+          pkgs.stdenv.cc
+          pkgs.gnumake
+          pkgs.python3
+          pkgs.verilator
+        ];
+      }
+      ''
+        set -euo pipefail
+        bash ${coyoteRoot}/hw/tests/peer/run_peer_aurora_transport_test.sh | tee log
+        grep -q '^PASS peer_aurora_transport_tb' log
+        bash ${coyoteRoot}/hw/tests/peer/run_peer_aurora_byte_lanes_test.sh | tee log
+        grep -q '^PASS peer_aurora_byte_lanes_tb' log
+        touch "$out"
+      '';
+
   qdmaWriteWrapperSimulation =
     pkgs.runCommand "coyote-qdma-write-wrapper-simulation"
       {
@@ -1140,6 +1169,8 @@ in
     r5ProviderStackLint
     qdmaWriteWrapperSimulation
     qdmaReadWrapperSimulation
+    peerLinkSources
+    peerTransportSimulation
     residentDiscoverySimulation
     coprocessorControlSimulation
     axiTieOffSimulation

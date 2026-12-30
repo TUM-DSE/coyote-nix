@@ -1,6 +1,10 @@
 {
   pkgs,
   tools,
+  # Tool instance for the final image (bitgen) stage only. Every other stage
+  # keeps `tools`, so a declared tool-data overlay here does not change the
+  # routed checkpoint or any earlier stage.
+  imageTools ? tools,
   coyoteRoot,
   hwSource,
   xilinxShareRoot,
@@ -68,19 +72,23 @@ let
     };
   };
 
-  stageHelpers = import ./coyoteHwStageHelpers.nix {
-    inherit
-      pkgs
-      tools
-      coyoteRoot
-      hwSource
-      xilinxShareRoot
-      xilinxShell
-      version
-      requiresVitisHls
-      strict
-      ;
-  };
+  stageHelpersFor =
+    stageTools:
+    import ./coyoteHwStageHelpers.nix {
+      inherit
+        pkgs
+        coyoteRoot
+        hwSource
+        xilinxShareRoot
+        xilinxShell
+        version
+        requiresVitisHls
+        strict
+        ;
+      tools = stageTools;
+    };
+  stageHelpers = stageHelpersFor tools;
+  imageStageHelpers = stageHelpersFor imageTools;
 
   inherit (stageHelpers)
     copyPreviousStageSetup
@@ -1355,7 +1363,7 @@ let
     // subdivisionProvenance;
   };
 
-  final = mkStage {
+  final = imageStageHelpers.mkStage {
     inherit pname xilinxVersion;
     board = boardProfile;
     cores = checkedImplementationCores;
