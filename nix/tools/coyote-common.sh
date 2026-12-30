@@ -102,7 +102,7 @@ coyote_driver_preflight() {
     return 1
   fi
   if [ "$release" != "$running" ]; then
-    echo "ERROR: module kernel $release does not match running kernel $running." >&2
+    coyote_kernel_mismatch "$ko" "$release" "$running"
     return 1
   fi
   coyote_endpoint_preflight || return 1
@@ -115,6 +115,38 @@ coyote_driver_preflight() {
     echo "ERROR: requested module $requested_module is already loaded outside the selected binding." >&2
     return 1
   fi
+}
+
+# Where the driver module came from, for messages: set by the tools.
+coyote_driver_origin="${coyote_driver_origin:-}"
+
+# Say what is wrong and what to do when a module was built for another kernel.
+coyote_kernel_mismatch() {
+  local ko="$1" release="$2" running="$3" configured="" path version="" revision=""
+  for path in /run/current-system/kernel-modules/lib/modules/*; do
+    [ -d "$path" ] && configured="${path##*/}"
+  done
+  if command -v nixos-version >/dev/null 2>&1; then
+    version="$(nixos-version 2>/dev/null || true)"
+    revision="$(nixos-version --configuration-revision 2>/dev/null || true)"
+  fi
+  {
+    echo "ERROR: the driver module was built for kernel $release, but this host runs $running."
+    echo "  module:          $ko${coyote_driver_origin:+ ($coyote_driver_origin)}"
+    echo "  running kernel:  $running"
+    if [ -n "$configured" ]; then
+      echo "  current system:  kernel $configured (/run/current-system)"
+    fi
+    if [ -n "$version" ]; then
+      echo "  NixOS:           $version, configuration revision ${revision:-not recorded}"
+    fi
+    echo "Fix one of:"
+    if [ -n "$configured" ] && [ "$configured" != "$running" ]; then
+      echo "  - reboot into the current system's kernel $configured"
+    fi
+    echo "  - update doctor-cluster-config so the site's driver package is built for $running"
+    echo "  - pass a driver built for $running: --driver <ko> or COYOTE_DRIVER_KO=<ko>"
+  } >&2
 }
 
 coyote_module_alias_preflight() {

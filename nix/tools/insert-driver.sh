@@ -1,6 +1,6 @@
 usage() {
   echo "Usage: insert-driver [--board <name> | --bdf <bdf>] [ko_path] [image_hint]" >&2
-  echo "Insert the Coyote kernel driver. If ko_path is omitted, the active dev shell/package defaults are used." >&2
+  echo "Insert the Coyote kernel driver. If ko_path is omitted, COYOTE_DRIVER_KO or the active dev shell/package defaults are used." >&2
   coyote_hw_options_help
 }
 
@@ -51,16 +51,21 @@ default_driver_package=""
 ko_path=""
 if [ $# -ge 1 ]; then
   ko_path="$1"
+  coyote_driver_origin="argument"
+elif [ -n "${COYOTE_DRIVER_KO:-}" ]; then
+  ko_path="$COYOTE_DRIVER_KO"
+  coyote_driver_origin="COYOTE_DRIVER_KO"
 else
   default_driver_package="$(resolve_driver_package_name "$target_platform" 2>/dev/null || true)"
   if [ -n "$default_driver_package" ]; then
     ko_path="$(resolve_default_driver_ko_from_package "$target_platform" 2>/dev/null || true)"
   fi
+  coyote_driver_origin="package ${default_driver_package:-unknown}"
 fi
 
 image_hint="${2:-${IMAGE_HINT:-}}"
 if [ ! -f "$ko_path" ]; then
-  echo "ERROR: driver module not found: $ko_path" >&2
+  echo "ERROR: driver module not found: ${ko_path:-(none)} ($coyote_driver_origin)" >&2
   if [ -n "$default_driver_package" ]; then
     echo "Default driver package checked: $default_driver_package" >&2
   fi

@@ -575,6 +575,17 @@ set-hugepages
 insert-driver [driver.ko] image.bit|image.pdi
 ```
 
+The driver module defaults to the site's driver package for this host
+(`nix build <project>#coyote-driver-<platform>-<host>`, built for the kernel in the
+pinned doctor-cluster-config). `deploy-hw --driver <ko>` or `COYOTE_DRIVER_KO=<ko>`
+uses an explicit module instead and skips the package lookup; `insert-driver`
+takes it as its first argument or from `COYOTE_DRIVER_KO`. The module's kernel
+release must match the running kernel either way. On a mismatch, the tools stop
+before changing anything and print the module and where it came from, the running
+kernel, the current system's kernel and NixOS configuration revision where the host
+reports them, and the fixes: reboot into the current system's kernel, update
+doctor-cluster-config, or pass a driver built for the running kernel.
+
 It is only for full-device programming. Do not pass a U280 application `.bin` to `deploy-hw`; unsupported image types are rejected during preflight before the driver is unloaded or any hardware action begins.
 
 ### Board facts

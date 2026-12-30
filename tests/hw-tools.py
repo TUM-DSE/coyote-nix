@@ -96,8 +96,11 @@ class Fixture(unittest.TestCase):
             if tool == "program-cli":
                 prefix = "export COYOTE_NIX_IN_XILINX_DEVSHELL=1\n"
             self.script(tool, self.relocate(common + prefix + body))
+        # A module's vermagic is $VERMAGIC unless <ko>.vermagic says otherwise.
         self.script("modinfo", 'case "$2" in\nname) printf "%s\\n" "$NAME";;\n'
-                    'vermagic) printf "%s\\n" "$VERMAGIC";;\nalias) printf "%s\\n" "$ALIASES";;\nesac')
+                    'vermagic) if [ -f "$3.vermagic" ]; then cat "$3.vermagic"; '
+                    'else printf "%s\\n" "$VERMAGIC"; fi;;\n'
+                    'alias) printf "%s\\n" "$ALIASES";;\nesac')
         self.script("uname", 'printf "%s\\n" "$RELEASE"')
         self.script("sudo", 'exec "$@"')
         self.script("id", "echo 1000")
@@ -120,6 +123,7 @@ done''')
         self.script("set-hugepages", 'echo "set-hugepages $*" >> "$LOG"')
 
     def relocate(self, text):
+        text = text.replace("/run/current-system", f"{self.root}/current-system")
         return text.replace("/sys/", f"{self.sys}/")
 
     def device(self, bdf, port, modalias):
@@ -243,6 +247,60 @@ class BoardFacts(Fixture):
         result = self.deploy()
         self.assertIn(f"fpga-nix-hot-reset {V80}", self.mutations())
         self.assertIn("no --board", result.stderr)
+
+
+class Driver(Fixture):
+    def other_kernel_driver(self):
+        ko = self.root / "other-kernel" / "coyote_driver_versal.ko"
+        ko.parent.mkdir()
+        ko.touch()
+        Path(str(ko) + ".vermagic").write_text("6.18.71 SMP preempt mod_unload \n")
+        return ko
+
+    def test_explicit_driver_replaces_the_package(self):
+        ko = self.root / "explicit" / "coyote_driver_versal.ko"
+        ko.parent.mkdir()
+        ko.touch()
+        result = self.deploy("--board", "v80", "--driver", ko)
+        self.assertEqual(self.mutations()[-1], f"insmod {ko}")
+        self.assertIn(f"Driver module: {ko} (--driver)", result.stderr)
+        self.log.unlink()
+        self.run_tool("unload-driver", "--board", "v80")
+        self.env["COYOTE_DRIVER_KO"] = str(ko)
+        self.deploy("--board", "v80")
+        self.assertEqual(self.mutations()[-1], f"insmod {ko}")
+
+    def test_default_driver_is_the_package(self):
+        result = self.deploy("--board", "v80")
+        self.assertEqual(self.mutations()[-1], f"insmod {self.ko}")
+        self.assertIn("(package coyote-driver-versal-rose)", result.stderr)
+
+    def test_wrong_kernel_driver_fails_before_any_change_and_says_what_to_do(self):
+        ko = self.other_kernel_driver()
+        modules = self.root / "current-system/kernel-modules/lib/modules/6.18.71"
+        modules.mkdir(parents=True)
+        self.script("nixos-version", 'if [ "${1:-}" = --configuration-revision ]; then '
+                    'echo a6f9e29; else echo 26.05.20261228.9cbe23d; fi')
+        self.bind(V80, VERSAL)
+        result = self.deploy("--board", "v80", "--driver", ko, rc=None)
+        self.assertEqual(self.mutations(), [])
+        self.assertEqual(self.binding(V80), VERSAL)
+        for text in ("built for kernel 6.18.71, but this host runs 6.18.69",
+                     f"module:          {ko} (--driver)",
+                     "kernel 6.18.71 (/run/current-system)".replace(
+                         "/run/current-system", f"{self.root}/current-system"),
+                     "configuration revision a6f9e29",
+                     "reboot into the current system's kernel 6.18.71",
+                     "update doctor-cluster-config",
+                     "--driver <ko> or COYOTE_DRIVER_KO=<ko>"):
+            self.assertIn(text, result.stderr)
+
+    def test_wrong_kernel_message_without_nixos_details(self):
+        ko = self.other_kernel_driver()
+        result = self.run_tool("insert-driver", "--board", "v80", ko, rc=None)
+        self.assertEqual(self.mutations(), [])
+        self.assertIn(f"module:          {ko} (argument)", result.stderr)
+        self.assertNotIn("reboot", result.stderr)
 
 
 if __name__ == "__main__":

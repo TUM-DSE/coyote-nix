@@ -1,5 +1,6 @@
 program_cmd="program-cli"
 image_arg=""
+driver_arg=""
 verbosity=0
 step_timeout_s=120
 program_timeout_s=3600
@@ -102,6 +103,7 @@ run_step() {
 usage() {
   echo "Usage: deploy-hw [options] image.bit|image.pdi" >&2
   echo "  --hog[=<expiry>]  Reserve this FPGA exclusively; default is no expiry. Keep on success, release new reservation on failure." >&2
+  echo "  --driver <ko>     Coyote driver module to load (COYOTE_DRIVER_KO); default: the site's driver package for this host" >&2
   echo "  -v|--verbose, -vv|--very-verbose, --timeout <sec>, --program-timeout <sec>, --program-cmd '<cmd ...>'" >&2
   coyote_hw_options_help
 }
@@ -122,6 +124,22 @@ while [ $# -gt 0 ]; do
       hog_expiry="${1#--hog=}"
       if [ -z "$hog_expiry" ]; then
         echo "ERROR: --hog= requires an expiry (for example --hog=4h)." >&2
+        exit 1
+      fi
+      shift
+      ;;
+    --driver)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "ERROR: --driver requires a .ko path" >&2
+        exit 1
+      fi
+      driver_arg="$2"
+      shift 2
+      ;;
+    --driver=*)
+      driver_arg="${1#--driver=}"
+      if [ -z "$driver_arg" ]; then
+        echo "ERROR: --driver requires a .ko path" >&2
         exit 1
       fi
       shift
@@ -233,17 +251,28 @@ if [ -z "$target_platform" ]; then
   exit 1
 fi
 
-default_driver_package="$(resolve_driver_package_name "$target_platform" 2>/dev/null || true)"
-driver_ko="$(resolve_default_driver_ko_from_package "$target_platform" 2>/dev/null || true)"
+default_driver_package=""
+if [ -n "$driver_arg" ]; then
+  driver_ko="$driver_arg"
+  coyote_driver_origin="--driver"
+elif [ -n "${COYOTE_DRIVER_KO:-}" ]; then
+  driver_ko="$COYOTE_DRIVER_KO"
+  coyote_driver_origin="COYOTE_DRIVER_KO"
+else
+  default_driver_package="$(resolve_driver_package_name "$target_platform" 2>/dev/null || true)"
+  driver_ko="$(resolve_default_driver_ko_from_package "$target_platform" 2>/dev/null || true)"
+  coyote_driver_origin="package ${default_driver_package:-unknown}"
+fi
 
 if [ ! -f "$driver_ko" ]; then
-  echo "ERROR: expected driver module not found: $driver_ko" >&2
+  echo "ERROR: driver module not found: ${driver_ko:-(none)} ($coyote_driver_origin)" >&2
   if [ -n "$default_driver_package" ]; then
-    echo "Default driver package checked: $default_driver_package" >&2
+    echo "Build it first with: $(driver_build_hint_for_target_platform "$target_platform")," \
+      "or pass one with --driver <ko>." >&2
   fi
-  echo "Build it first with: $(driver_build_hint_for_target_platform "$target_platform")" >&2
   exit 1
 fi
+echo "Driver module: $driver_ko ($coyote_driver_origin)" >&2
 
 # All driver/endpoint checks must precede unload, reset, or programming.
 coyote_driver_preflight "$driver_ko" --before-programming
