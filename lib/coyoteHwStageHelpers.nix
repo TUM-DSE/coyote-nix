@@ -19,6 +19,32 @@
 let
   lib = pkgs.lib;
   mkCoyoteHwStagePackage = import ./mkCoyoteHwStagePackage.nix;
+  # The bitgen script's long lines, as Nix strings so the script stays the
+  # same text.
+  bitgenMarkerObserved = ''"$([ -f "$completion_marker" ] && echo true || echo false)"'';
+  bitgenAnomaly = lib.concatStrings [
+    "(if $exitCode != 0 and $completionMarkerObserved"
+    " then \"post-completion-nonzero-exit\" else null end)"
+  ];
+  bitgenMissingArtifact =
+    artifact:
+    lib.concatStrings [
+      "ERROR: Vivado bitgen failed and expected artifact is missing:"
+      " $build_dir/bitstreams/${artifact}"
+    ];
+  bitgenNonzeroExit = lib.concatStrings [
+    "WARNING: Vivado bitgen exited with status $vivado_status after writing its completion"
+    " marker and all expected final artifacts; continuing."
+  ];
+  bitgenNonzeroExitHint = lib.concatStrings [
+    "WARNING: This indicates a failure after the Tcl flow completed;"
+    " inspect $build_dir/vivado.log."
+  ];
+  # The validation result's policy fields (one jq line in the script).
+  validationPolicy = lib.concatStrings [
+    ". + { strict: $strict, timingEnforced: $timingEnforced,"
+    " timingPolicy: (if $timingEnforced then \"enforce\" else \"warn\" end) }"
+  ];
 in
 rec {
   mkStage =
@@ -527,11 +553,7 @@ rec {
       jq \
         --argjson strict ${lib.boolToString strict} \
         --argjson timingEnforced ${lib.boolToString timingEnforced} \
-        '. + {
-          strict: $strict,
-          timingEnforced: $timingEnforced,
-          timingPolicy: (if $timingEnforced then "enforce" else "warn" end)
-        }' \
+        '${validationPolicy}' \
         "$validation" > "$out/metadata/validation.json"
       printf '%s\n' "$outcome" > "$out/metadata/outcome"
     '';
@@ -692,16 +714,14 @@ rec {
     ${pkgs.jq}/bin/jq -n \
       --arg tool vivado \
       --argjson exitCode "$vivado_status" \
-      --argjson completionMarkerObserved \
-        "$([ -f "$completion_marker" ] && echo true || echo false)" \
+      --argjson completionMarkerObserved ${bitgenMarkerObserved} \
       '{
         schemaVersion: 1,
         kind: "coyote-primary-tool-invocation",
         tool: $tool,
         exitCode: $exitCode,
         completionMarkerObserved: $completionMarkerObserved,
-        anomaly: (if $exitCode != 0 and $completionMarkerObserved
-          then "post-completion-nonzero-exit" else null end)
+        anomaly: ${bitgenAnomaly}
       }' > "$build_dir/metadata/primary-tool.json"
     if [ ! -f "$completion_marker" ]; then
       echo "ERROR: Vivado bitgen did not produce its completion marker: $completion_marker" >&2
@@ -715,8 +735,7 @@ rec {
       missing_artifacts=0
       ${lib.concatMapStringsSep "\n" (artifact: ''
         if [ ! -e "$build_dir/bitstreams/${artifact}" ]; then
-          echo "ERROR: Vivado bitgen failed and expected artifact is missing:" \
-            "$build_dir/bitstreams/${artifact}" >&2
+          echo "${bitgenMissingArtifact artifact}" >&2
           missing_artifacts=1
         fi
       '') artifacts}
@@ -725,10 +744,8 @@ rec {
         exit "$vivado_status"
       fi
 
-      echo "WARNING: Vivado bitgen exited with status $vivado_status after writing its" \
-        "completion marker and all expected final artifacts; continuing." >&2
-      echo "WARNING: This indicates a failure after the Tcl flow completed;" \
-        "inspect $build_dir/vivado.log." >&2
+      echo "${bitgenNonzeroExit}" >&2
+      echo "${bitgenNonzeroExitHint}" >&2
     fi
   '';
 

@@ -34,6 +34,33 @@
 
 let
   lib = pkgs.lib;
+  # Script fragments, as Nix strings so long lines keep their text:
+  # "$(sha256sum FILE | cut -d ' ' -f 1)" and "$(jq -r 'FILTER' FILE)".
+  sha256Of = file: ''"$(sha256sum ${file} | cut -d ' ' -f 1)"'';
+  jqRaw = filter: file: ''"$(jq -r '${filter}' ${file})"'';
+  shellMetadata = "${shellPackage}/metadata/shell.json";
+  outShellMetadata = ''"$out/metadata/shell.json"'';
+  shellMetadataMissing = lib.concatStrings [
+    "[ ! -f ${shellPackage}/metadata/shell.json ]"
+    " || [ ! -f ${shellPackage}/metadata/compatibility-id ]"
+  ];
+  shellMetadataMissingError = lib.concatStrings [
+    "ERROR: shell package does not contain coyote-nix compatibility metadata:"
+    " ${shellPackage}"
+  ];
+  initialConfigurationReference = ''"$out/metadata/initial-configuration-reference.json"'';
+  artifactManifestSha256 = lib.concatStrings [
+    ''"$(jq -cS '.' "$out/metadata/artifacts.json"''
+    " | sha256sum | cut -d ' ' -f 1)\""
+  ];
+  anyProtectedStaticDifference = lib.concatStrings [
+    "([.partitionPins.identical, .protectedStatic.placement.identical,"
+    " .protectedStatic.routing.identical] | any(. == false))"
+  ];
+  malformedIntegrityEvidence = lib.concatStrings [
+    "ERROR: malformed protected-static integrity evidence or wrong shell input:"
+    " $gate"
+  ];
   shellContract =
     if shellPackage ? coyoteTwoStage then
       shellPackage.coyoteTwoStage
@@ -193,8 +220,7 @@ let
   retainedRegionsEvidence = "reports/config_0/app_retained_regions_c0.json";
   checkRetainedRegions = phase: summary: ''
     bash ${../nix/tools/check-app-retained-regions.sh} "${summary}" ${phase} \
-      "$(sha256sum ${implementationInputs}/checkpoints/config_0/shell_routed_c0.dcp |
-        cut -d ' ' -f 1)" \
+      ${sha256Of "${implementationInputs}/checkpoints/config_0/shell_routed_c0.dcp"} \
       ${lib.escapeShellArgs retainedRegionPaths}
   '';
 
@@ -418,10 +444,8 @@ let
       echo "ERROR: shell package does not contain shell_routed_locked.dcp: ${shellPackage}" >&2
       exit 1
     fi
-    if [ ! -f ${shellPackage}/metadata/shell.json ] ||
-      [ ! -f ${shellPackage}/metadata/compatibility-id ]; then
-      echo "ERROR: shell package does not contain coyote-nix compatibility metadata:" \
-        "${shellPackage}" >&2
+    if ${shellMetadataMissing}; then
+      echo "${shellMetadataMissingError}" >&2
       exit 1
     fi
 
@@ -439,13 +463,10 @@ let
        and .applicationTopology.regionCount == ${toString checkedParentTopology.regions}' \
       ${shellPackage}/metadata/shell.json >/dev/null
 
-    expected_export_sha256="$(jq -r '.compatibility.exportCmakeSha256' \
-      ${shellPackage}/metadata/shell.json)"
+    expected_export_sha256=${jqRaw ".compatibility.exportCmakeSha256" shellMetadata}
     actual_export_sha256="$(sha256sum ${shellPackage}/export.cmake | cut -d ' ' -f 1)"
-    expected_locked_sha256="$(jq -r '.compatibility.shellRoutedLockedDcpSha256' \
-      ${shellPackage}/metadata/shell.json)"
-    actual_locked_sha256="$(sha256sum ${shellPackage}/checkpoints/shell_routed_locked.dcp |
-      cut -d ' ' -f 1)"
+    expected_locked_sha256=${jqRaw ".compatibility.shellRoutedLockedDcpSha256" shellMetadata}
+    actual_locked_sha256=${sha256Of "${shellPackage}/checkpoints/shell_routed_locked.dcp"}
     expected_compatibility_id="$(jq -r '.compatibility.id' ${shellPackage}/metadata/shell.json)"
     actual_compatibility_id="$(tr -d '\n' < ${shellPackage}/metadata/compatibility-id)"
 
@@ -566,13 +587,9 @@ let
 
     shell_compatibility_id="$(tr -d '\n' < "$out/metadata/shell-compatibility-id")"
     shell_export_sha256="$(jq -r '.compatibility.exportCmakeSha256' "$out/metadata/shell.json")"
-    shell_locked_dcp_sha256="$(jq -r '.compatibility.shellRoutedLockedDcpSha256' \
-      "$out/metadata/shell.json")"
-    initial_configuration_reference_sha256="$(
-      sha256sum "$out/metadata/initial-configuration-reference.json" | cut -d ' ' -f 1
-    )"
-    artifact_manifest_sha256="$(jq -cS '.' "$out/metadata/artifacts.json" |
-      sha256sum | cut -d ' ' -f 1)"
+    shell_locked_dcp_sha256=${jqRaw ".compatibility.shellRoutedLockedDcpSha256" outShellMetadata}
+    initial_configuration_reference_sha256=${sha256Of initialConfigurationReference}
+    artifact_manifest_sha256=${artifactManifestSha256}
     application_id="$(
       printf '%s\0' \
         'coyote-nix-app-v1' \
@@ -590,8 +607,7 @@ let
       --arg shellRoutedLockedDcpSha256 "$shell_locked_dcp_sha256" \
       --arg initialConfigurationReferenceSha256 "$initial_configuration_reference_sha256" \
       --slurpfile artifacts "$out/metadata/artifacts.json" \
-      --slurpfile initialConfigurationReference \
-        "$out/metadata/initial-configuration-reference.json" \
+      --slurpfile initialConfigurationReference ${initialConfigurationReference} \
       '.application = {
         id: $applicationId,
         artifactManifestSha256: $artifactManifestSha256,
@@ -760,8 +776,7 @@ let
       ${lib.optionalString (checkedUserProjectDelta == null) ''
         integrity_summary="$build_dir/reports/config_0/app_link_integrity_c0.json"
         export_sha256="$(sha256sum ${implementationInputs}/export.cmake | cut -d ' ' -f 1)"
-        checkpoint_sha256="$(sha256sum ${implementationInputs}/checkpoints/shell_routed_locked.dcp |
-          cut -d ' ' -f 1)"
+        checkpoint_sha256=${sha256Of "${implementationInputs}/checkpoints/shell_routed_locked.dcp"}
         bash ${../nix/tools/check-app-link-integrity.sh} \
           "$integrity_summary" "$export_sha256" "$checkpoint_sha256" \
           ${if requirePrVerify then "1" else "0"}
@@ -1306,13 +1321,10 @@ let
                   and .protectedStatic.placement.identical
                   and .protectedStatic.routing.identical
                 else !$requirePrVerify and (.reasons | length > 0)
-                  and ([.partitionPins.identical,
-                    .protectedStatic.placement.identical,
-                    .protectedStatic.routing.identical] | any(. == false))
+                  and ${anyProtectedStaticDifference}
                 end)
             ' "$gate" >/dev/null; then
-            echo "ERROR: malformed protected-static integrity evidence or wrong shell input:" \
-              "$gate" >&2
+            echo "${malformedIntegrityEvidence}" >&2
             jq . "$gate" >&2 || true
             exit 1
           fi

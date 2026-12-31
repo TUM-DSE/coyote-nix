@@ -20,6 +20,15 @@ let
   moduleName =
     if driverVariant == "legacy" then "coyote_driver" else "coyote_driver_${driverVariant}";
   identity = { inherit driverVariant moduleName targetPlatform; };
+  identityFile = pkgs.writeText "coyote-driver-identity.json" (builtins.toJSON identity);
+  moduleDir = "lib/modules/${driverKernel.modDirVersion}/extra";
+  makeArgs = pkgs.lib.concatStringsSep " " [
+    (pkgs.lib.escapeShellArgs extraMakeFlags)
+    "TARGET_PLATFORM=${pkgs.lib.escapeShellArg targetPlatform}"
+    "DRIVER_VARIANT=${pkgs.lib.escapeShellArg driverVariant}"
+    "KERNELDIR=${driverKernel.dev}/lib/modules/${driverKernel.modDirVersion}/build"
+    ''-j "$NIX_BUILD_CORES"''
+  ];
 in
 assert pkgs.lib.assertMsg (builtins.elem driverVariant validVariants)
   "driverVariant must be legacy, ultrascale_plus, or versal";
@@ -39,23 +48,15 @@ pkgs.stdenv.mkDerivation (
 
     buildPhase = ''
       runHook preBuild
-      make ${pkgs.lib.escapeShellArgs extraMakeFlags} \
-        TARGET_PLATFORM=${pkgs.lib.escapeShellArg targetPlatform} \
-        DRIVER_VARIANT=${pkgs.lib.escapeShellArg driverVariant} \
-        KERNELDIR=${driverKernel.dev}/lib/modules/${driverKernel.modDirVersion}/build \
-        -j "$NIX_BUILD_CORES"
+      make ${makeArgs}
       runHook postBuild
     '';
 
     installPhase = ''
       runHook preInstall
-      install -Dm0644 build/${moduleName}.ko \
-        "$out/lib/modules/${driverKernel.modDirVersion}/extra/${moduleName}.ko"
-      ln -s "lib/modules/${driverKernel.modDirVersion}/extra/${moduleName}.ko" \
-        "$out/${moduleName}.ko"
-      install -Dm0644 \
-        ${pkgs.writeText "coyote-driver-identity.json" (builtins.toJSON identity)} \
-        "$out/share/coyote/driver-identity.json"
+      install -Dm0644 build/${moduleName}.ko "$out/${moduleDir}/${moduleName}.ko"
+      ln -s "${moduleDir}/${moduleName}.ko" "$out/${moduleName}.ko"
+      install -Dm0644 ${identityFile} "$out/share/coyote/driver-identity.json"
       runHook postInstall
     '';
 

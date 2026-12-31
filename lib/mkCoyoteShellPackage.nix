@@ -422,8 +422,15 @@ let
           " static synthesis checkpoint"
         ];
       };
-  effectiveStaticRoutedCheckpoint =
-    effectiveStaticPath + "/static_routed_locked_${boardProfile.platform}.dcp";
+  effectiveStaticRoutedCheckpoint = lib.concatStrings [
+    "${effectiveStaticPath}"
+    "/static_routed_locked_${boardProfile.platform}.dcp"
+  ];
+  subdivisionCheckpoint = lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}";
+  missingOracleArtifact = lib.concatStrings [
+    "ERROR: timing oracle summary declares placement but artifact is missing:"
+    " $artifact"
+  ];
   selectedStaticPath =
     if generateRegionStatic then "${regionStaticSynthesis}/checkpoints" else effectiveStaticPath;
   selectedStaticCheckpoint =
@@ -781,8 +788,7 @@ let
           reports/timing_oracle/post_place_utilization.rpt \
           reports/timing_oracle/post_place_timing_summary.rpt; do
           if [ ! -f "$out/$artifact" ]; then
-            echo "ERROR: timing oracle summary declares placement but artifact is missing:" \
-              "$artifact" >&2
+            echo "${missingOracleArtifact}" >&2
             exit 1
           fi
         done
@@ -1074,8 +1080,7 @@ let
             ${lib.escapeShellArg "${checkedSubdivisionReference.staticCheckpoint}"} \
             ${checkedSubdivisionReference.staticCheckpointSha256} \
             ${lib.escapeShellArg effectiveStaticRoutedCheckpoint}
-          cp ${lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}"} \
-            "$out/checkpoints/shell_routed.dcp"
+          cp ${subdivisionCheckpoint} "$out/checkpoints/shell_routed.dcp"
         ''
       }
       cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
