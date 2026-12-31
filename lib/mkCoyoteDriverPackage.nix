@@ -39,20 +39,31 @@ pkgs.stdenv.mkDerivation (
 
     buildPhase = ''
       runHook preBuild
-      make ${pkgs.lib.escapeShellArgs extraMakeFlags} TARGET_PLATFORM=${pkgs.lib.escapeShellArg targetPlatform} DRIVER_VARIANT=${pkgs.lib.escapeShellArg driverVariant} KERNELDIR=${driverKernel.dev}/lib/modules/${driverKernel.modDirVersion}/build -j "$NIX_BUILD_CORES"
+      make ${pkgs.lib.escapeShellArgs extraMakeFlags} \
+        TARGET_PLATFORM=${pkgs.lib.escapeShellArg targetPlatform} \
+        DRIVER_VARIANT=${pkgs.lib.escapeShellArg driverVariant} \
+        KERNELDIR=${driverKernel.dev}/lib/modules/${driverKernel.modDirVersion}/build \
+        -j "$NIX_BUILD_CORES"
       runHook postBuild
     '';
 
     installPhase = ''
       runHook preInstall
-      install -Dm0644 build/${moduleName}.ko "$out/lib/modules/${driverKernel.modDirVersion}/extra/${moduleName}.ko"
-      ln -s "lib/modules/${driverKernel.modDirVersion}/extra/${moduleName}.ko" "$out/${moduleName}.ko"
-      install -Dm0644 ${pkgs.writeText "coyote-driver-identity.json" (builtins.toJSON identity)} "$out/share/coyote/driver-identity.json"
+      install -Dm0644 build/${moduleName}.ko \
+        "$out/lib/modules/${driverKernel.modDirVersion}/extra/${moduleName}.ko"
+      ln -s "lib/modules/${driverKernel.modDirVersion}/extra/${moduleName}.ko" \
+        "$out/${moduleName}.ko"
+      install -Dm0644 \
+        ${pkgs.writeText "coyote-driver-identity.json" (builtins.toJSON identity)} \
+        "$out/share/coyote/driver-identity.json"
       runHook postInstall
     '';
 
     meta = {
-      description = "Coyote kernel driver for ${targetPlatform} built against the ${hostName} host kernel";
+      description = pkgs.lib.concatStrings [
+        "Coyote kernel driver for ${targetPlatform}"
+        " built against the ${hostName} host kernel"
+      ];
       platforms = [ "x86_64-linux" ];
     };
   }

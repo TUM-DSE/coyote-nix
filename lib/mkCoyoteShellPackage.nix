@@ -52,7 +52,12 @@ let
       || !(subdivisionReference ? checkpointSha256)
       || !(subdivisionReference ? staticCheckpointSha256)
     then
-      throw "coyote-nix: subdivisionReference requires checkpoint, staticCheckpoint and their Sha256 fields"
+      throw (
+        lib.concatStrings [
+          "coyote-nix: subdivisionReference requires checkpoint, staticCheckpoint"
+          " and their Sha256 fields"
+        ]
+      )
     else if
       !(builtins.all (hash: builtins.isString hash && builtins.match "[0-9a-f]{64}" hash != null) [
         subdivisionReference.checkpointSha256
@@ -122,7 +127,12 @@ let
     else if !isNumber rejectSetupWnsBelow then
       throw "coyote-nix: synthesisAnalysis.rejectSetupWnsBelow must be a number"
     else if !isNumber passSetupWnsAtLeast || passSetupWnsAtLeast < rejectSetupWnsBelow then
-      throw "coyote-nix: synthesisAnalysis.passSetupWnsAtLeast must be a number at least as large as rejectSetupWnsBelow"
+      throw (
+        lib.concatStrings [
+          "coyote-nix: synthesisAnalysis.passSetupWnsAtLeast must be a number"
+          " at least as large as rejectSetupWnsBelow"
+        ]
+      )
     else if
       maximumLogicLevels != null && (!builtins.isInt maximumLogicLevels || maximumLogicLevels < 1)
     then
@@ -154,8 +164,18 @@ let
       throw "coyote-nix: timingOracle.enforce must be a Boolean"
     else if !builtins.isInt rejectRqaBelow || rejectRqaBelow < 1 || rejectRqaBelow > 5 then
       throw "coyote-nix: timingOracle.rejectRqaBelow must be an integer from 1 through 5"
-    else if !builtins.isInt passRqaAtLeast || passRqaAtLeast < rejectRqaBelow || passRqaAtLeast > 5 then
-      throw "coyote-nix: timingOracle.passRqaAtLeast must be an integer from rejectRqaBelow through 5"
+    else if
+      !builtins.isInt passRqaAtLeast
+      # from rejectRqaBelow through 5
+      || passRqaAtLeast < rejectRqaBelow
+      || passRqaAtLeast > 5
+    then
+      throw (
+        lib.concatStrings [
+          "coyote-nix: timingOracle.passRqaAtLeast must be an integer"
+          " from rejectRqaBelow through 5"
+        ]
+      )
     else if !builtins.isInt maxPaths || maxPaths < 1 then
       throw "coyote-nix: timingOracle.maxPaths must be a positive integer"
     else
@@ -397,13 +417,19 @@ let
             "$out/checkpoints/static/static_synthed.dcp" \
             "$out/checkpoints/static_synthed_v80_gen${implementationPcieGeneration}.dcp"
         '';
-        description = "Coyote V80 ${toString checkedImplementationTopology.regions}-region static synthesis checkpoint";
+        description = lib.concatStrings [
+          "Coyote V80 ${toString checkedImplementationTopology.regions}-region"
+          " static synthesis checkpoint"
+        ];
       };
+  effectiveStaticRoutedCheckpoint =
+    effectiveStaticPath + "/static_routed_locked_${boardProfile.platform}.dcp";
   selectedStaticPath =
     if generateRegionStatic then "${regionStaticSynthesis}/checkpoints" else effectiveStaticPath;
   selectedStaticCheckpoint =
     if boardProfile.fpgaArchitecture == "versal" then
-      "${selectedStaticPath}/static_synthed_${boardProfile.platform}_gen${implementationPcieGeneration}.dcp"
+      "${selectedStaticPath}/static_synthed_${boardProfile.platform}"
+      + "_gen${implementationPcieGeneration}.dcp"
     else
       "${selectedStaticPath}/static_routed_locked_${boardProfile.platform}.dcp";
   shellMetadataBase = pkgs.writeText "${pname}-shell-metadata-base.json" (
@@ -755,7 +781,8 @@ let
           reports/timing_oracle/post_place_utilization.rpt \
           reports/timing_oracle/post_place_timing_summary.rpt; do
           if [ ! -f "$out/$artifact" ]; then
-            echo "ERROR: timing oracle summary declares placement but artifact is missing: $artifact" >&2
+            echo "ERROR: timing oracle summary declares placement but artifact is missing:" \
+              "$artifact" >&2
             exit 1
           fi
         done
@@ -890,10 +917,16 @@ let
           "-DIMPLEMENTATION_PHASE:STRING=${phase}"
           "-DIMPLEMENTATION_INPUT_DCP:FILEPATH=$build_dir/${inputPath}"
           "-DIMPLEMENTATION_OUTPUT_DCP:FILEPATH=$build_dir/${outputPath}"
-          "-DIMPLEMENTATION_COMPLETION_PATH:FILEPATH=$build_dir/checkpoints/${name}_${phase}_complete"
+          (lib.concatStrings [
+            "-DIMPLEMENTATION_COMPLETION_PATH:FILEPATH="
+            "$build_dir/checkpoints/${name}_${phase}_complete"
+          ])
           "-DIMPLEMENTATION_REPORT_DIR:PATH=$build_dir/${reportDirectory}"
           "-DIMPLEMENTATION_REPORT_SUFFIX:STRING=${reportSuffix}"
-          "-DIMPLEMENTATION_VALIDATION_SUMMARY:FILEPATH=$build_dir/${reportDirectory}/validation.json"
+          (lib.concatStrings [
+            "-DIMPLEMENTATION_VALIDATION_SUMMARY:FILEPATH="
+            "$build_dir/${reportDirectory}/validation.json"
+          ])
           "-DIMPLEMENTATION_TELEMETRY_PATH:FILEPATH=$build_dir/${physicalPath}"
         ]
         ++ lib.optionals (incrementalMode != "none") [
@@ -943,7 +976,10 @@ let
   ];
   routeFlags = [
     "-DIMPLEMENTATION_ROUTE_DIRECTIVE:STRING=${implementationDirectives.route}"
-    "-DIMPLEMENTATION_POST_ROUTE_PHYS_OPT_DIRECTIVE:STRING=${implementationDirectives.postRoutePhysOpt}"
+    (lib.concatStrings [
+      "-DIMPLEMENTATION_POST_ROUTE_PHYS_OPT_DIRECTIVE:STRING="
+      "${implementationDirectives.postRoutePhysOpt}"
+    ])
     "-DIMPLEMENTATION_FINAL_ROUTE_DIRECTIVE:STRING=${implementationDirectives.finalRoute}"
   ];
   validateFlags = label: [
@@ -1018,7 +1054,10 @@ let
       };
   routed = outerValidationGate;
 
-  staticSynthesizedCheckpoint = "checkpoints/static_synthed_${boardProfile.platform}_gen${toString implementationPcieGeneration}.dcp";
+  staticSynthesizedCheckpoint = lib.concatStrings [
+    "checkpoints/static_synthed_${boardProfile.platform}"
+    "_gen${toString implementationPcieGeneration}.dcp"
+  ];
   dynamicInputs = mkInputBundle {
     name = "config_0";
     commands = ''
@@ -1034,8 +1073,9 @@ let
             ${checkedSubdivisionReference.checkpointSha256} \
             ${lib.escapeShellArg "${checkedSubdivisionReference.staticCheckpoint}"} \
             ${checkedSubdivisionReference.staticCheckpointSha256} \
-            ${lib.escapeShellArg "${effectiveStaticPath}/static_routed_locked_${boardProfile.platform}.dcp"}
-          cp ${lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}"} "$out/checkpoints/shell_routed.dcp"
+            ${lib.escapeShellArg effectiveStaticRoutedCheckpoint}
+          cp ${lib.escapeShellArg "${checkedSubdivisionReference.checkpoint}"} \
+            "$out/checkpoints/shell_routed.dcp"
         ''
       }
       cp ${synth}/checkpoints/shell/shell_synthed.dcp "$out/checkpoints/shell/"
@@ -1067,7 +1107,10 @@ let
     }
     write_checkpoint -force $dcp
   '';
-  greyboxCommand = "vivado -mode batch -nojournal -log greybox-applications.log -source ${greyboxScript}";
+  greyboxCommand = lib.concatStrings [
+    "vivado -mode batch -nojournal -log greybox-applications.log"
+    " -source ${greyboxScript}"
+  ];
   dynamicLink = mkStage {
     pname = "${pname}-config-0-link";
     board = boardProfile;
@@ -1081,7 +1124,11 @@ let
     preBuildSetup = importStageFiles {
       previousStage = dynamicInputs;
       paths =
-        synthesizedCheckpoints ++ lib.optionals hasSubdivisionParent [ "checkpoints/shell_routed.dcp" ];
+        synthesizedCheckpoints
+        ++ lib.optionals hasSubdivisionParent [
+          # the routed parent shell this subdivision starts from
+          "checkpoints/shell_routed.dcp"
+        ];
     };
     buildCommands = [ "make dynamic_link" ] ++ lib.optional greyboxApplications greyboxCommand;
     expectedPaths = [
@@ -1166,7 +1213,10 @@ let
         incrementalMode = "reference";
         extraPreBuildSetup = incrementalReferenceSetup checkedIncrementalReference;
         extraFlags = optFlags ++ [
-          "-DIMPLEMENTATION_INCREMENTAL_REFERENCE_DCP:FILEPATH=$build_dir/checkpoints/config_0/incremental_reference.dcp"
+          (lib.concatStrings [
+            "-DIMPLEMENTATION_INCREMENTAL_REFERENCE_DCP:FILEPATH="
+            "$build_dir/checkpoints/config_0/incremental_reference.dcp"
+          ])
         ];
       };
   incrementalPlace =

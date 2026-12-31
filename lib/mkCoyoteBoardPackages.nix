@@ -38,7 +38,12 @@ let
       };
   checkedUserProjectDelta =
     if requestedUserProjectDelta != null && !hasImportedU280 then
-      throw "coyote-nix: a split user-project Coyote source is permitted only for a U280 imported-static flow"
+      throw (
+        lib.concatStrings [
+          "coyote-nix: a split user-project Coyote source is permitted only"
+          " for a U280 imported-static flow"
+        ]
+      )
     else
       requestedUserProjectDelta;
   effectiveUserProjectCoyoteRoot =
@@ -120,22 +125,26 @@ let
 
                     runtime_dir="$build_dir/sim/${projectName}.sim/${simset}/behav/xsim"
                     if ! find "$runtime_dir" -type f -name compile.sh | grep -q .; then
-                      echo "ERROR: launch_simulation -scripts_only did not produce compile.sh under $runtime_dir" >&2
+                      echo "ERROR: launch_simulation -scripts_only did not produce compile.sh" \
+                        "under $runtime_dir" >&2
                       exit 1
                     fi
                     if ! find "$runtime_dir" -type f -name elaborate.sh | grep -q .; then
-                      echo "ERROR: launch_simulation -scripts_only did not produce elaborate.sh under $runtime_dir" >&2
+                      echo "ERROR: launch_simulation -scripts_only did not produce elaborate.sh" \
+                        "under $runtime_dir" >&2
                       exit 1
                     fi
                     if ! find "$runtime_dir" -type f -name simulate.sh | grep -q .; then
-                      echo "ERROR: launch_simulation -scripts_only did not produce simulate.sh under $runtime_dir" >&2
+                      echo "ERROR: launch_simulation -scripts_only did not produce simulate.sh" \
+                        "under $runtime_dir" >&2
                       exit 1
                     fi
         ''
       ];
       expectedPaths = [ "sim/${projectName}.xpr" ];
       extraInstallPhase = ''
-        bash ${../nix/tools/prepare-xdb-sim-runtime.sh} "$build_dir/sim" "$out/project/sim" "${xilinxVersion}" "${projectName}.xpr"
+        bash ${../nix/tools/prepare-xdb-sim-runtime.sh} "$build_dir/sim" "$out/project/sim" \
+          "${xilinxVersion}" "${projectName}.xpr"
       '';
       description = "Coyote simulation project for ${board.platform}";
     };
@@ -162,7 +171,8 @@ let
         if [ -d ${routedStage}/logs ]; then
           cp -r ${routedStage}/logs/. "$out/logs/"
         fi
-        install -m0644 ${routedStage}/checkpoints/static_routed_locked.dcp "$out/checkpoints/static_routed_locked_${board.platform}.dcp"
+        install -m0644 ${routedStage}/checkpoints/static_routed_locked.dcp \
+          "$out/checkpoints/static_routed_locked_${board.platform}.dcp"
 
         runHook postInstall
       '';
@@ -224,9 +234,16 @@ let
       xilinxVersion = board.xilinxVersion;
       legacyStaticCheckpointDirectory = board.staticCheckpointDirectory or null;
       requestedStaticCheckpoint = board.staticCheckpoint or null;
+      requestedStage = requestedStaticCheckpoint.stage;
+      buildCoyoteSourceId = builtins.hashString "sha256" (toString coyoteRoot);
       importedStaticCheckpoint =
         if legacyStaticCheckpointDirectory != null then
-          throw "coyote-nix: staticCheckpointDirectory is not a fail-closed interface; use staticCheckpoint with a validated-stage contract"
+          throw (
+            lib.concatStrings [
+              "coyote-nix: staticCheckpointDirectory is not a fail-closed interface;"
+              " use staticCheckpoint with a validated-stage contract"
+            ]
+          )
         else if requestedStaticCheckpoint == null then
           null
         else if !builtins.isAttrs requestedStaticCheckpoint then
@@ -239,26 +256,40 @@ let
             "stage"
           ]
         then
-          throw "coyote-nix: U280 staticCheckpoint requires exactly stage, checkpointSha256, coyoteSourceId, and fixedRouteNets"
-        else if
-          !(
-            builtins.isPath requestedStaticCheckpoint.stage || lib.isDerivation requestedStaticCheckpoint.stage
+          throw (
+            lib.concatStrings [
+              "coyote-nix: U280 staticCheckpoint requires exactly stage, checkpointSha256,"
+              " coyoteSourceId, and fixedRouteNets"
+            ]
           )
-        then
-          throw "coyote-nix: U280 staticCheckpoint.stage must be an immutable Nix path or derivation"
+        else if !(builtins.isPath requestedStage || lib.isDerivation requestedStage) then
+          throw (
+            lib.concatStrings [
+              "coyote-nix: U280 staticCheckpoint.stage must be an immutable Nix path"
+              " or derivation"
+            ]
+          )
         else if
           !builtins.isString requestedStaticCheckpoint.checkpointSha256
           || builtins.match "[0-9a-f]{64}" requestedStaticCheckpoint.checkpointSha256 == null
         then
-          throw "coyote-nix: U280 staticCheckpoint.checkpointSha256 must be a lowercase SHA-256 digest"
+          throw (
+            lib.concatStrings [
+              "coyote-nix: U280 staticCheckpoint.checkpointSha256 must be"
+              " a lowercase SHA-256 digest"
+            ]
+          )
         else if
           !builtins.isString requestedStaticCheckpoint.coyoteSourceId
           || builtins.match "[0-9a-f]{64}" requestedStaticCheckpoint.coyoteSourceId == null
         then
-          throw "coyote-nix: U280 staticCheckpoint.coyoteSourceId must be a lowercase SHA-256 digest"
-        else if
-          requestedStaticCheckpoint.coyoteSourceId != builtins.hashString "sha256" (toString coyoteRoot)
-        then
+          throw (
+            lib.concatStrings [
+              "coyote-nix: U280 staticCheckpoint.coyoteSourceId must be"
+              " a lowercase SHA-256 digest"
+            ]
+          )
+        else if requestedStaticCheckpoint.coyoteSourceId != buildCoyoteSourceId then
           throw "coyote-nix: U280 staticCheckpoint Coyote source does not match this build"
         else if
           !builtins.isInt requestedStaticCheckpoint.fixedRouteNets
@@ -269,7 +300,8 @@ let
           lib.warnIf (requestedStaticCheckpoint ? manifestId)
             "coyote-nix: U280 staticCheckpoint.manifestId is no longer used and is ignored"
             (removeAttrs requestedStaticCheckpoint [ "manifestId" ]);
-      intermediateRouteCheckpoints = lib.optionals (!(board.skipIntermediateRouteCheckpoints or false)) [
+      skipIntermediateRouteCheckpoints = board.skipIntermediateRouteCheckpoints or false;
+      intermediateRouteCheckpoints = lib.optionals (!skipIntermediateRouteCheckpoints) [
         "checkpoints/shell_opted.dcp"
         "checkpoints/shell_placed.dcp"
         "checkpoints/shell_phys_opted.dcp"
@@ -531,8 +563,10 @@ let
                  and .outcome == "accepted"
                  and .phase == $phase
                  and .reference.baseCoyoteSourceId == "${checkedUserProjectDelta.base.sourceId}"
-                 and .candidate.candidateCoyoteSourceId == "${checkedUserProjectDelta.candidate.sourceId}"
-                 and .candidate.effectiveCoyoteSourceId == "${checkedUserProjectDelta.effectiveSourceId}"
+                 and .candidate.candidateCoyoteSourceId ==
+                   "${checkedUserProjectDelta.candidate.sourceId}"
+                 and .candidate.effectiveCoyoteSourceId ==
+                   "${checkedUserProjectDelta.effectiveSourceId}"
                  and .candidate.sourceDeltaContractId == $deltaContractId
                  and .reference.checkpointSha256 == $referenceSha256
                  and .partitionPins.identical == true
@@ -548,7 +582,8 @@ let
               echo "ERROR: generated base.tcl has no canonical cfg(en_pr) assignment" >&2
               exit 1
             fi
-            sed -E -i "s|^set cfg\(en_pr\)[[:space:]]+[01]$|set cfg(en_pr)                  $expected_en_pr|" "$base_tcl"
+            en_pr_line="set cfg(en_pr)                  $expected_en_pr"
+            sed -E -i "s|^set cfg\(en_pr\)[[:space:]]+[01]$|$en_pr_line|" "$base_tcl"
             grep -Eq "^set cfg\(en_pr\)[[:space:]]+$expected_en_pr$" "$base_tcl"
           '';
         buildCommands = [
@@ -675,7 +710,9 @@ let
         ];
         expectedPaths = map (artifact: "bitstreams/${artifact}") finalArtifacts;
         extraInstallPhase =
-          lib.concatMapStrings (image: "mkdir -p \"$out/bitstreams/${dirOf image}\"\n") partialImages
+          lib.concatMapStrings (image: ''
+            mkdir -p "$out/bitstreams/${dirOf image}"
+          '') partialImages
           + installFinalReportsAndArtifacts finalArtifacts;
         description = "Coyote hardware build for ${board.platform}";
       };

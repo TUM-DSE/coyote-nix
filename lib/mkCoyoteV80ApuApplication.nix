@@ -43,7 +43,8 @@ let
   inherit (pkgs) lib;
   settingValue =
     value: if builtins.isBool value then (if value then "1" else "0") else toString value;
-  settingLines = lib.mapAttrsToList (name: value: "set(${name} ${settingValue value})") cmakeSettings;
+  settingLine = name: value: "set(${name} ${settingValue value})";
+  settingLines = lib.mapAttrsToList settingLine cmakeSettings;
   validSettings = lib.all (
     name:
     builtins.match "[A-Z][A-Z0-9_]*" name != null
@@ -89,7 +90,12 @@ in
 if !(builtins.match "[A-Za-z0-9_]+" name != null) then
   throw "coyote-nix: mkCoyoteV80ApuApplication: name must use letters, digits and _"
 else if !validSettings then
-  throw "coyote-nix: mkCoyoteV80ApuApplication: cmakeSettings need CMake variable names and single-token values"
+  throw (
+    lib.concatStrings [
+      "coyote-nix: mkCoyoteV80ApuApplication: cmakeSettings need CMake variable names"
+      " and single-token values"
+    ]
+  )
 else
   {
     inherit

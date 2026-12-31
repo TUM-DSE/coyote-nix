@@ -73,7 +73,12 @@ let
     else if board == checkedShellContract.board then
       board
     else
-      throw "coyote-nix: requested app board ${board} does not match shell board ${checkedShellContract.board}";
+      throw (
+        lib.concatStrings [
+          "coyote-nix: requested app board ${board} does not match"
+          " shell board ${checkedShellContract.board}"
+        ]
+      );
 
   boardProfiles = import ./coyoteBoardProfiles.nix;
   boardProfile =
@@ -88,7 +93,12 @@ let
     if checkedShellContract.coyoteSource == toString coyoteRoot then
       coyoteRoot
     else
-      throw "coyote-nix: application coyoteRoot must equal the shell's exact Coyote source; use a verified U280 userProjectCoyoteSource delta for a user-project-only repair";
+      throw (
+        lib.concatStrings [
+          "coyote-nix: application coyoteRoot must equal the shell's exact Coyote source;"
+          " use a verified U280 userProjectCoyoteSource delta for a user-project-only repair"
+        ]
+      );
   requestedUserProjectDelta =
     if userProjectCoyoteSource == null then
       null
@@ -105,8 +115,9 @@ let
       throw "coyote-nix: a split user-project Coyote source is supported only for U280 applications"
     else
       requestedUserProjectDelta;
-  effectiveUserProjectCoyoteRoot =
-    if checkedUserProjectDelta == null then checkedBaseCoyoteRoot else checkedUserProjectDelta.source;
+  effectiveUserProjectCoyoteRoot = lib.defaultTo checkedBaseCoyoteRoot (
+    lib.mapNullable (delta: delta.source) checkedUserProjectDelta
+  );
 
   stageHelpers = import ./coyoteHwStageHelpers.nix {
     inherit
@@ -148,10 +159,16 @@ let
     else if
       !builtins.isList rebuildRegions
       || rebuildRegions == [ ]
-      || !builtins.all (region: builtins.isInt region && builtins.elem region allRegions) rebuildRegions
+      || !builtins.all (region: builtins.elem region allRegions) rebuildRegions
+      || !builtins.all builtins.isInt rebuildRegions
       || lib.unique rebuildRegions != rebuildRegions
     then
-      throw "coyote-nix: rebuildRegions must list distinct region indices below ${toString checkedParentTopology.regions}"
+      throw (
+        lib.concatStrings [
+          "coyote-nix: rebuildRegions must list distinct region indices"
+          " below ${toString checkedParentTopology.regions}"
+        ]
+      )
     else
       lib.sort (a: b: a < b) rebuildRegions;
   checkedWriteFullImage =
@@ -176,14 +193,20 @@ let
   retainedRegionsEvidence = "reports/config_0/app_retained_regions_c0.json";
   checkRetainedRegions = phase: summary: ''
     bash ${../nix/tools/check-app-retained-regions.sh} "${summary}" ${phase} \
-      "$(sha256sum ${implementationInputs}/checkpoints/config_0/shell_routed_c0.dcp | cut -d ' ' -f 1)" \
+      "$(sha256sum ${implementationInputs}/checkpoints/config_0/shell_routed_c0.dcp |
+        cut -d ' ' -f 1)" \
       ${lib.escapeShellArgs retainedRegionPaths}
   '';
 
   enShellPblock = if boardProfile.twoStage.enShellPblock then "1" else "0";
   checkedCallerFlags =
     if builtins.any isRegionSelectionFlag cmakeFlags then
-      throw "coyote-nix: select application regions with rebuildRegions and writeFullImage, not CMake flags"
+      throw (
+        lib.concatStrings [
+          "coyote-nix: select application regions with rebuildRegions and writeFullImage,"
+          " not CMake flags"
+        ]
+      )
     else
       cmakeFlags;
   appCmakeFlags =
@@ -359,13 +382,23 @@ let
       null
     else if boardProfile.board != "v80" then
       throw "coyote-nix: placement portfolios currently support only V80"
-    else if builtins.length candidateDefinitions < 2 || builtins.length candidateDefinitions > 3 then
+    else if
+      !builtins.elem (builtins.length candidateDefinitions) [
+        2
+        3
+      ]
+    then
       throw "coyote-nix: a placement portfolio requires two or three candidates"
     else if
       builtins.length uniqueCandidateIds != builtins.length candidateIds
       || !builtins.all validCandidate candidateDefinitions
     then
-      throw "coyote-nix: placement candidates require unique canonical IDs, directives, and explicit resources"
+      throw (
+        lib.concatStrings [
+          "coyote-nix: placement candidates require unique canonical IDs, directives,"
+          " and explicit resources"
+        ]
+      )
     else if
       builtins.length routeCandidateIds > 2
       || builtins.length (lib.unique routeCandidateIds) != builtins.length routeCandidateIds
@@ -385,8 +418,10 @@ let
       echo "ERROR: shell package does not contain shell_routed_locked.dcp: ${shellPackage}" >&2
       exit 1
     fi
-    if [ ! -f ${shellPackage}/metadata/shell.json ] || [ ! -f ${shellPackage}/metadata/compatibility-id ]; then
-      echo "ERROR: shell package does not contain coyote-nix compatibility metadata: ${shellPackage}" >&2
+    if [ ! -f ${shellPackage}/metadata/shell.json ] ||
+      [ ! -f ${shellPackage}/metadata/compatibility-id ]; then
+      echo "ERROR: shell package does not contain coyote-nix compatibility metadata:" \
+        "${shellPackage}" >&2
       exit 1
     fi
 
@@ -404,10 +439,13 @@ let
        and .applicationTopology.regionCount == ${toString checkedParentTopology.regions}' \
       ${shellPackage}/metadata/shell.json >/dev/null
 
-    expected_export_sha256="$(jq -r '.compatibility.exportCmakeSha256' ${shellPackage}/metadata/shell.json)"
+    expected_export_sha256="$(jq -r '.compatibility.exportCmakeSha256' \
+      ${shellPackage}/metadata/shell.json)"
     actual_export_sha256="$(sha256sum ${shellPackage}/export.cmake | cut -d ' ' -f 1)"
-    expected_locked_sha256="$(jq -r '.compatibility.shellRoutedLockedDcpSha256' ${shellPackage}/metadata/shell.json)"
-    actual_locked_sha256="$(sha256sum ${shellPackage}/checkpoints/shell_routed_locked.dcp | cut -d ' ' -f 1)"
+    expected_locked_sha256="$(jq -r '.compatibility.shellRoutedLockedDcpSha256' \
+      ${shellPackage}/metadata/shell.json)"
+    actual_locked_sha256="$(sha256sum ${shellPackage}/checkpoints/shell_routed_locked.dcp |
+      cut -d ' ' -f 1)"
     expected_compatibility_id="$(jq -r '.compatibility.id' ${shellPackage}/metadata/shell.json)"
     actual_compatibility_id="$(tr -d '\n' < ${shellPackage}/metadata/compatibility-id)"
 
@@ -528,9 +566,13 @@ let
 
     shell_compatibility_id="$(tr -d '\n' < "$out/metadata/shell-compatibility-id")"
     shell_export_sha256="$(jq -r '.compatibility.exportCmakeSha256' "$out/metadata/shell.json")"
-    shell_locked_dcp_sha256="$(jq -r '.compatibility.shellRoutedLockedDcpSha256' "$out/metadata/shell.json")"
-    initial_configuration_reference_sha256="$(sha256sum "$out/metadata/initial-configuration-reference.json" | cut -d ' ' -f 1)"
-    artifact_manifest_sha256="$(jq -cS '.' "$out/metadata/artifacts.json" | sha256sum | cut -d ' ' -f 1)"
+    shell_locked_dcp_sha256="$(jq -r '.compatibility.shellRoutedLockedDcpSha256' \
+      "$out/metadata/shell.json")"
+    initial_configuration_reference_sha256="$(
+      sha256sum "$out/metadata/initial-configuration-reference.json" | cut -d ' ' -f 1
+    )"
+    artifact_manifest_sha256="$(jq -cS '.' "$out/metadata/artifacts.json" |
+      sha256sum | cut -d ' ' -f 1)"
     application_id="$(
       printf '%s\0' \
         'coyote-nix-app-v1' \
@@ -548,7 +590,8 @@ let
       --arg shellRoutedLockedDcpSha256 "$shell_locked_dcp_sha256" \
       --arg initialConfigurationReferenceSha256 "$initial_configuration_reference_sha256" \
       --slurpfile artifacts "$out/metadata/artifacts.json" \
-      --slurpfile initialConfigurationReference "$out/metadata/initial-configuration-reference.json" \
+      --slurpfile initialConfigurationReference \
+        "$out/metadata/initial-configuration-reference.json" \
       '.application = {
         id: $applicationId,
         artifactManifestSha256: $artifactManifestSha256,
@@ -661,9 +704,12 @@ let
         reportDirectory = "reports/config_0/source-delta-${phase}";
         requirePrVerify = requirePrVerify;
       };
-  linkSourceIntegrity = mkAppSourceIntegrity "link" "checkpoints/config_0/shell_linked_c0.dcp";
-  placeSourceIntegrity = mkAppSourceIntegrity "place" "checkpoints/config_0/shell_phys_opted_c0.dcp";
-  routeSourceIntegrity = mkAppSourceIntegrity "route" "checkpoints/config_0/shell_routed_unvalidated_c0.dcp";
+  configCheckpoint = name: "checkpoints/config_0/${name}";
+  linkSourceIntegrity = mkAppSourceIntegrity "link" (configCheckpoint "shell_linked_c0.dcp");
+  placeSourceIntegrity = mkAppSourceIntegrity "place" (configCheckpoint "shell_phys_opted_c0.dcp");
+  routeSourceIntegrity = mkAppSourceIntegrity "route" (
+    configCheckpoint "shell_routed_unvalidated_c0.dcp"
+  );
   appSourceIntegrityGates = lib.optionals (checkedUserProjectDelta != null) [
     linkSourceIntegrity
     placeSourceIntegrity
@@ -714,7 +760,8 @@ let
       ${lib.optionalString (checkedUserProjectDelta == null) ''
         integrity_summary="$build_dir/reports/config_0/app_link_integrity_c0.json"
         export_sha256="$(sha256sum ${implementationInputs}/export.cmake | cut -d ' ' -f 1)"
-        checkpoint_sha256="$(sha256sum ${implementationInputs}/checkpoints/shell_routed_locked.dcp | cut -d ' ' -f 1)"
+        checkpoint_sha256="$(sha256sum ${implementationInputs}/checkpoints/shell_routed_locked.dcp |
+          cut -d ' ' -f 1)"
         bash ${../nix/tools/check-app-link-integrity.sh} \
           "$integrity_summary" "$export_sha256" "$checkpoint_sha256" \
           ${if requirePrVerify then "1" else "0"}
@@ -782,7 +829,10 @@ let
           "-DIMPLEMENTATION_PHASE:STRING=${phase}"
           "-DIMPLEMENTATION_INPUT_DCP:FILEPATH=$build_dir/${inputPath}"
           "-DIMPLEMENTATION_OUTPUT_DCP:FILEPATH=$build_dir/${outputPath}"
-          "-DIMPLEMENTATION_COMPLETION_PATH:FILEPATH=$build_dir/checkpoints/config_0/${phase}_complete"
+          (lib.concatStrings [
+            "-DIMPLEMENTATION_COMPLETION_PATH:FILEPATH="
+            "$build_dir/checkpoints/config_0/${phase}_complete"
+          ])
           "-DIMPLEMENTATION_REPORT_DIR:PATH=$build_dir/reports/config_0"
           "-DIMPLEMENTATION_REPORT_SUFFIX:STRING=_c0"
           "-DIMPLEMENTATION_LABEL:STRING=config_0_routed_application"
@@ -847,7 +897,10 @@ let
     ];
   routeFlags = [
     "-DIMPLEMENTATION_ROUTE_DIRECTIVE:STRING=${implementationDirectives.route}"
-    "-DIMPLEMENTATION_POST_ROUTE_PHYS_OPT_DIRECTIVE:STRING=${implementationDirectives.postRoutePhysOpt}"
+    (lib.concatStrings [
+      "-DIMPLEMENTATION_POST_ROUTE_PHYS_OPT_DIRECTIVE:STRING="
+      "${implementationDirectives.postRoutePhysOpt}"
+    ])
     "-DIMPLEMENTATION_FINAL_ROUTE_DIRECTIVE:STRING=${implementationDirectives.finalRoute}"
   ];
   validateFlags = [ "-DIMPLEMENTATION_ENFORCE_TIMING:STRING=${validationTimingFlag}" ];
@@ -911,7 +964,10 @@ let
         outputPath = "checkpoints/config_0/shell_opted_c0.dcp";
         incrementalMode = "reference";
         extraFlags = optFlags ++ [
-          "-DIMPLEMENTATION_INCREMENTAL_REFERENCE_DCP:FILEPATH=$build_dir/checkpoints/config_0/incremental_reference.dcp"
+          (lib.concatStrings [
+            "-DIMPLEMENTATION_INCREMENTAL_REFERENCE_DCP:FILEPATH="
+            "$build_dir/checkpoints/config_0/incremental_reference.dcp"
+          ])
         ];
         extraPreBuildSetup = incrementalReferenceSetup checkedIncrementalReference;
       };
@@ -1054,7 +1110,7 @@ let
     else
       mkPlacementRecommendation {
         pname = "${pname}-placement-recommendation";
-        diagnoses = map (candidate: placementCandidates.${candidate.id}.diagnosis) candidateDefinitions;
+        diagnoses = map ({ id, ... }: placementCandidates.${id}.diagnosis) candidateDefinitions;
         policy = checkedPlacementPortfolio.recommendationPolicy;
       };
 
@@ -1110,7 +1166,12 @@ let
       initialConfigurationReference = {
         api = "coyote-nix.initial-configuration-reference/v1";
         required = boardName == "v80";
-        checkpoint = if boardName == "v80" then "checkpoints/config_0/shell_routed_c0.dcp" else null;
+        checkpoint =
+          if boardName == "v80" then
+            # the routed shell the V80 application starts from
+            "checkpoints/config_0/shell_routed_c0.dcp"
+          else
+            null;
         metadata = "metadata/initial-configuration-reference.json";
         failClosed = true;
       };
@@ -1245,10 +1306,13 @@ let
                   and .protectedStatic.placement.identical
                   and .protectedStatic.routing.identical
                 else !$requirePrVerify and (.reasons | length > 0)
-                  and ([.partitionPins.identical, .protectedStatic.placement.identical, .protectedStatic.routing.identical] | any(. == false))
+                  and ([.partitionPins.identical,
+                    .protectedStatic.placement.identical,
+                    .protectedStatic.routing.identical] | any(. == false))
                 end)
             ' "$gate" >/dev/null; then
-            echo "ERROR: malformed protected-static integrity evidence or wrong shell input: $gate" >&2
+            echo "ERROR: malformed protected-static integrity evidence or wrong shell input:" \
+              "$gate" >&2
             jq . "$gate" >&2 || true
             exit 1
           fi

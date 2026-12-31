@@ -80,7 +80,8 @@ let
     # onto OCM the A72 does not own (see fw/apu_v80/README.md).
     doCheck = true;
     checkPhase = ''
-      ${crossBare.stdenv.cc.targetPrefix}readelf -lW apu_first_light.elf | awk '$1 == "LOAD" { print $3 }' > load-addresses
+      ${crossBare.stdenv.cc.targetPrefix}readelf -lW apu_first_light.elf |
+        awk '$1 == "LOAD" { print $3 }' > load-addresses
       if [ "$(head -n1 load-addresses)" != "0x00000000fffc1000" ]; then
         echo "first LOAD segment is at $(head -n1 load-addresses), not 0xfffc1000" >&2
         exit 1
@@ -192,9 +193,11 @@ let
         # Fail if a fragment line was overridden by a select/depends.
         while read -r line; do
           case "$line" in
-            CONFIG_*=*) grep -qx "$line" build/.config || { echo "fragment not honoured: $line"; exit 1; } ;;
+            CONFIG_*=*) grep -qx "$line" build/.config ||
+              { echo "fragment not honoured: $line"; exit 1; } ;;
             "# CONFIG_"*" is not set") sym=''${line#\# }; sym=''${sym%% *}
-              ! grep -q "^$sym=" build/.config || { echo "fragment not honoured: $line"; exit 1; } ;;
+              ! grep -q "^$sym=" build/.config ||
+                { echo "fragment not honoured: $line"; exit 1; } ;;
           esac
         done < ${apuSrc}/a3/linux.fragment
         runHook postConfigure

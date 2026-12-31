@@ -52,28 +52,39 @@ pkgs.stdenvNoCC.mkDerivation (
     buildPhase = ''
       runHook preBuild
       mkdir -p composition bitstreams metadata
-      cp ${pkgs.lib.escapeShellArg "${platformPackage}/${platform.basePdi}"} composition/platform-base.pdi
-      cp ${pkgs.lib.escapeShellArg "${platformPackage}/${platform.metadata}"} composition/platform.json
-      cp ${pkgs.lib.escapeShellArg "${platformPackage}/${platform.contract}"} composition/platform-contract.json
+      cp ${pkgs.lib.escapeShellArg "${platformPackage}/${platform.basePdi}"} \
+        composition/platform-base.pdi
+      cp ${pkgs.lib.escapeShellArg "${platformPackage}/${platform.metadata}"} \
+        composition/platform.json
+      cp ${pkgs.lib.escapeShellArg "${platformPackage}/${platform.contract}"} \
+        composition/platform-contract.json
       cp ${pkgs.lib.escapeShellArg "${firmwarePackage}/${firmware.elf}"} composition/firmware.elf
-      cp ${pkgs.lib.escapeShellArg "${firmwarePackage}/${firmware.metadata}"} composition/firmware.json
-      cp ${firmwarePackage}/metadata/platform-contract.json composition/firmware-platform-contract.json
+      cp ${pkgs.lib.escapeShellArg "${firmwarePackage}/${firmware.metadata}"} \
+        composition/firmware.json
+      cp ${firmwarePackage}/metadata/platform-contract.json \
+        composition/firmware-platform-contract.json
       cmp composition/platform-contract.json composition/firmware-platform-contract.json
       test "$(jq -r .platformContractId composition/platform-contract.json)" = \
         ${pkgs.lib.escapeShellArg platformContractId}
 
       test "$(jq -r .api composition/platform.json)" = 'coyote-nix.v80-r5-platform/v1'
-      test "$(jq -r .platformId composition/platform.json)" = ${pkgs.lib.escapeShellArg platform.platformId}
-      test "$(jq -r .platformContractId composition/platform.json)" = ${pkgs.lib.escapeShellArg platformContractId}
-      test "$(jq -r .xilinxVersion composition/platform.json)" = ${pkgs.lib.escapeShellArg xilinxVersion}
+      test "$(jq -r .platformId composition/platform.json)" = \
+        ${pkgs.lib.escapeShellArg platform.platformId}
+      test "$(jq -r .platformContractId composition/platform.json)" = \
+        ${pkgs.lib.escapeShellArg platformContractId}
+      test "$(jq -r .xilinxVersion composition/platform.json)" = \
+        ${pkgs.lib.escapeShellArg xilinxVersion}
       test "$(jq -r .subsystemId composition/platform.json)" = '0x1c000000'
-      test "$(jq -r .basePdi.path composition/platform.json)" = ${pkgs.lib.escapeShellArg platform.basePdi}
+      test "$(jq -r .basePdi.path composition/platform.json)" = \
+        ${pkgs.lib.escapeShellArg platform.basePdi}
       test "$(sha256sum composition/platform-base.pdi | cut -d' ' -f1)" = \
         "$(jq -r .basePdi.sha256 composition/platform.json)"
 
       test "$(jq -r .api composition/firmware.json)" = 'coyote-nix.r5-firmware/v1'
-      test "$(jq -r .firmwareAbi composition/firmware.json)" = ${pkgs.lib.escapeShellArg firmware.firmwareAbi}
-      test "$(jq -r .platformContractId composition/firmware.json)" = ${pkgs.lib.escapeShellArg platformContractId}
+      test "$(jq -r .firmwareAbi composition/firmware.json)" = \
+        ${pkgs.lib.escapeShellArg firmware.firmwareAbi}
+      test "$(jq -r .platformContractId composition/firmware.json)" = \
+        ${pkgs.lib.escapeShellArg platformContractId}
       test "$(jq -r .firmwareId composition/firmware.json)" = \
         "$(cat ${firmwarePackage}/metadata/firmware-id)"
       test "$(jq -r .elf.path composition/firmware.json)" = ${pkgs.lib.escapeShellArg firmware.elf}
@@ -119,7 +130,8 @@ pkgs.stdenvNoCC.mkDerivation (
       jq -n --arg api 'coyote-nix.r5-deployment/v1' \
         --arg platformId ${pkgs.lib.escapeShellArg platform.platformId} \
         --arg firmwareId "$(cat ${firmwarePackage}/metadata/firmware-id)" \
-        --arg deploymentId "$deployment_id" --arg subsystemId ${pkgs.lib.escapeShellArg subsystemId} \
+        --arg deploymentId "$deployment_id" \
+        --arg subsystemId ${pkgs.lib.escapeShellArg subsystemId} \
         --arg platformContractId ${pkgs.lib.escapeShellArg platformContractId} \
         --arg xilinxVersion ${pkgs.lib.escapeShellArg xilinxVersion} \
         --arg baseSha256 "$base_sha" --arg firmwareSha256 "$firmware_sha" \

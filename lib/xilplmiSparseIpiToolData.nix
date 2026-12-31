@@ -25,7 +25,8 @@ pkgs.runCommand "xilplmi-sparse-ipi-tool-data-2025.1"
     chmod -R u+w "$out/data/embeddedsw"
     cd "$out/data/embeddedsw"
     source=lib/sw_services/xilplmi_v2_2/src/versal/server/xplmi_plat.c
-    echo "43855ed1ea41a712dc82857829657874408daa365bd641c03cb05010a63c0587  $source" | sha256sum -c -
+    echo "43855ed1ea41a712dc82857829657874408daa365bd641c03cb05010a63c0587  $source" |
+      sha256sum -c -
     sha256sum "$source" > "$out/metadata/original-source.sha256"
     patch --fuzz=0 -p1 < ${patch}
     sha256sum "$source" > "$out/metadata/patched-source.sha256"

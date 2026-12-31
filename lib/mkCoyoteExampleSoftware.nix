@@ -75,7 +75,8 @@ pkgs.stdenv.mkDerivation {
     # Some host programs access the card directly, without Coyote's library.
     if [ -e coyote/libcoyote.so ]; then
       install -Dm755 coyote/libcoyote.so "$out/lib/libcoyote.so"
-      rpath=$(patchelf --print-rpath "$out/bin/${name}" | tr : '\n' | grep -v '^/build/' | paste -sd:)
+      rpath=$(patchelf --print-rpath "$out/bin/${name}" | tr : '\n' | grep -v '^/build/' |
+        paste -sd:)
       patchelf --set-rpath "$out/lib''${rpath:+:$rpath}" "$out/bin/${name}"
     fi
     runHook postInstall

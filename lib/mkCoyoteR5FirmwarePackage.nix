@@ -56,7 +56,8 @@ pkgs.stdenvNoCC.mkDerivation (
       runHook preBuild
       export CC=armr5-none-eabi-gcc AS=armr5-none-eabi-as AR=armr5-none-eabi-ar
       export LD=armr5-none-eabi-ld NM=armr5-none-eabi-nm OBJCOPY=armr5-none-eabi-objcopy
-      export OBJDUMP=armr5-none-eabi-objdump READELF=armr5-none-eabi-readelf SIZE=armr5-none-eabi-size
+      export OBJDUMP=armr5-none-eabi-objdump READELF=armr5-none-eabi-readelf
+      export SIZE=armr5-none-eabi-size
       make ${makeTarget} ${pkgs.lib.escapeShellArgs extraMakeFlags}
       test -s ${pkgs.lib.escapeShellArg elfPath}
       test -s ${pkgs.lib.escapeShellArg mapPath}
