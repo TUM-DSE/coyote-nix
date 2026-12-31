@@ -246,62 +246,6 @@ let
 
   bitgenCompletionSnippet = evalStageHelpers.finalBitgenCommand [ "cyt_top.bit" ];
 
-  evalBoardPackages = coyoteNixLib.mkCoyoteBoardPackages {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pnamePrefix = "example";
-    projectName = "example-project";
-    boards = {
-      u280 = {
-        xilinxVersion = "site-selected-u280-build-version";
-        simXilinxVersion = "site-selected-u280-sim-version";
-        finalEnablePr = false;
-      };
-      v80 = {
-        xilinxVersion = "site-selected-v80-build-version";
-        staticBuild = true;
-        routedCmakeFlags = [ "-DIMPLEMENTATION_ROUTE_DIRECTIVE:STRING=AggressiveExplore" ];
-      };
-    };
-  };
-
-  evalReusedV80Synthesis = coyoteNixLib.mkCoyoteBoardPackages {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pnamePrefix = "example-v80-candidate";
-    projectName = "example-project";
-    boards.v80 = {
-      xilinxVersion = "site-selected-v80-build-version";
-      staticBuild = true;
-      synthesisPackage = evalBoardPackages."example-v80-synth";
-    };
-  };
-
-  evalImportedU280Static = coyoteNixLib.mkCoyoteBoardPackages {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pnamePrefix = "example-imported";
-    projectName = "example-project";
-    boards.u280 = {
-      xilinxVersion = "2023.2";
-      staticCheckpoint = {
-        stage = ../.;
-        checkpointSha256 = builtins.concatStringsSep "" (builtins.genList (_: "2") 64);
-        coyoteSourceId = builtins.hashString "sha256" (toString ../.);
-        fixedRouteNets = 7;
-      };
-    };
-  };
-
   invalidLegacyU280StaticEval = builtins.tryEval (
     (coyoteNixLib.mkCoyoteBoardPackages {
       inherit pkgs;
@@ -376,38 +320,6 @@ let
     };
   };
 
-  evalV80MultiRegionApuShell = coyoteNixLib.mkCoyoteShellPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-multi-region-apu-shell";
-    board = "v80";
-    xilinxVersion = "site-selected-v80-build-version";
-    cmakeFlags = [ "-DEN_APU:STRING=1" ];
-    implementation.topology = {
-      configurations = 1;
-      regions = 3;
-    };
-  };
-
-  evalV80MultiRegionDefaultClockShell = coyoteNixLib.mkCoyoteShellPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-multi-region-default-clock-shell";
-    board = "v80";
-    xilinxVersion = "site-selected-v80-build-version";
-    cmakeFlags = [ "-DSCLK_F:STRING=250" ];
-    implementation.topology = {
-      configurations = 1;
-      regions = 3;
-    };
-  };
-
   evalV80MultiRegionCustomClockShell = coyoteNixLib.mkCoyoteShellPackage {
     inherit pkgs;
     tools = evalTools;
@@ -422,16 +334,6 @@ let
       configurations = 1;
       regions = 3;
     };
-  };
-
-  evalV80MultiRegionApp = coyoteNixLib.mkCoyoteAppPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-multi-region-app";
-    shellPackage = evalV80MultiRegionShell;
   };
 
   # Implements region 2 only; regions 0 and 1 stay as in the shell.
@@ -483,38 +385,6 @@ let
         }
         { cmakeFlags = [ "-DAPP_REBUILD_REGIONS:STRING=2" ]; }
       ];
-
-  evalV80MultiRegionExternalStaticShell = coyoteNixLib.mkCoyoteShellPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-multi-region-external-static-shell";
-    board = "v80";
-    xilinxVersion = "site-selected-v80-build-version";
-    staticPath = "/site/static/v80-gen5";
-    cmakeFlags = [ "-DPCIE_GEN:STRING=5" ];
-    implementation.topology = {
-      configurations = 1;
-      regions = 3;
-    };
-  };
-
-  evalV80MaxRegionShell = coyoteNixLib.mkCoyoteShellPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-max-region-shell";
-    board = "v80";
-    xilinxVersion = "site-selected-v80-build-version";
-    implementation.topology = {
-      configurations = 1;
-      regions = 15;
-    };
-  };
 
   invalidV80TopologyEval = builtins.tryEval (
     (coyoteNixLib.mkCoyoteShellPackage {
@@ -614,61 +484,6 @@ let
     }).coyoteTwoStage.topology
   );
 
-  evalV80ShellRetuned = coyoteNixLib.mkCoyoteShellPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-shell";
-    board = "v80";
-    xilinxVersion = "site-selected-v80-build-version";
-    staticPath = "/nonexistent/external-static-marker";
-    synthesisAnalysis = {
-      enable = true;
-      enforce = true;
-      rejectSetupWnsBelow = -0.5;
-      passSetupWnsAtLeast = 1.0;
-      maximumLogicLevels = 12;
-      maxPaths = 64;
-      maxFanoutNets = 32;
-    };
-    timingOracle = {
-      enforce = true;
-      rejectRqaBelow = 2;
-      passRqaAtLeast = 5;
-      maxPaths = 64;
-    };
-  };
-
-  evalV80ShellRouteRetuned = coyoteNixLib.mkCoyoteShellPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-shell";
-    board = "v80";
-    xilinxVersion = "site-selected-v80-build-version";
-    staticPath = "/nonexistent/external-static-marker";
-    synthesisAnalysis = {
-      enable = true;
-      enforce = true;
-      rejectSetupWnsBelow = -0.25;
-      passSetupWnsAtLeast = 0.75;
-      maximumLogicLevels = 12;
-      maxPaths = 64;
-      maxFanoutNets = 32;
-    };
-    timingOracle = {
-      enforce = true;
-      rejectRqaBelow = 2;
-      passRqaAtLeast = 5;
-      maxPaths = 64;
-    };
-    implementation.directives.route = "NoTimingRelaxation";
-  };
-
   invalidSynthesisAnalysisEval = builtins.tryEval (
     (coyoteNixLib.mkCoyoteShellPackage {
       inherit pkgs;
@@ -750,8 +565,6 @@ let
 
   evalV80App = mkEvalV80App false;
 
-  evalV80ElaboratedApp = mkEvalV80App true;
-
   evalDeltaU280Shell = coyoteNixLib.mkCoyoteShellPackage {
     inherit pkgs;
     tools = evalTools;
@@ -827,26 +640,6 @@ let
     }).drvPath
   );
 
-  evalDeltaImportedU280Static = coyoteNixLib.mkCoyoteBoardPackages {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = coyoteDeltaBase;
-    userProjectCoyoteSource = verifiedCoyoteUserProjectDelta;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pnamePrefix = "example-delta-imported";
-    projectName = "example-project";
-    boards.u280 = {
-      xilinxVersion = "2023.2";
-      staticCheckpoint = {
-        stage = ../.;
-        checkpointSha256 = builtins.concatStringsSep "" (builtins.genList (_: "2") 64);
-        coyoteSourceId = coyoteDeltaArguments.baseSourceId;
-        fixedRouteNets = 7;
-      };
-    };
-  };
-
   invalidDeltaWithoutImportedStaticEval = builtins.tryEval (
     (coyoteNixLib.mkCoyoteBoardPackages {
       inherit pkgs;
@@ -880,54 +673,6 @@ let
       };
     })."invalid-delta-base-u280".drvPath
   );
-
-  evalV80AppPortfolio = coyoteNixLib.mkCoyoteAppPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-portfolio-app";
-    shellPackage = evalV80Shell;
-    implementation.placementPortfolio = {
-      candidates = [
-        {
-          id = "balanced";
-          placeDirective = "Default";
-          physOptDirective = "Explore";
-          resources = {
-            cores = 8;
-            ramMiB = 65536;
-            scratchMiB = 131072;
-            licenses = [ "vivado-implementation" ];
-          };
-        }
-        {
-          id = "spread";
-          placeDirective = "SSI_SpreadLogic_high";
-          physOptDirective = "AggressiveExplore";
-          resources = {
-            cores = 6;
-            ramMiB = 65536;
-            scratchMiB = 131072;
-            licenses = [ "vivado-implementation" ];
-          };
-        }
-      ];
-      routeCandidates = [ "balanced" ];
-      recommendationPolicy = {
-        schemaVersion = 1;
-        api = "coyote-nix.placement-recommendation-policy/v1";
-        maxRouteCandidates = 2;
-        weights = {
-          rqa = 1000000;
-          setupSlackPerPs = 1;
-          logicLevelPenalty = 100;
-          congestionPenalty = 1000;
-        };
-      };
-    };
-  };
 
   invalidUnboundedPortfolioEval = builtins.tryEval (
     (coyoteNixLib.mkCoyoteAppPackage {
@@ -1002,17 +747,6 @@ let
     }).coyoteTwoStage.physical.placementPortfolio
   );
 
-  evalV80AppRetuned = coyoteNixLib.mkCoyoteAppPackage {
-    inherit pkgs;
-    tools = evalTools;
-    coyoteRoot = ../.;
-    hwSource = ../.;
-    xilinxShareRoot = "/nonexistent/xilinx";
-    pname = "example-v80-app";
-    shellPackage = evalV80Shell;
-    implementation.directives.route = "NoTimingRelaxation";
-  };
-
   mismatchedAppBoardEval = builtins.tryEval (
     (coyoteNixLib.mkCoyoteAppPackage {
       inherit pkgs;
@@ -1045,49 +779,48 @@ let
 
   phaseScript = name: text: pkgs.writeText name (builtins.unsafeDiscardStringContext text);
 
-  twoStagePhaseScripts = [
-    (phaseScript "u280-shell-build-phase.sh" evalU280Shell.buildPhase)
-    (phaseScript "u280-shell-install-phase.sh" evalU280Shell.installPhase)
-    (phaseScript "u280-shell-synthesis-analysis-raw-build-phase.sh" evalU280Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase)
-    (phaseScript "u280-shell-synthesis-analysis-raw-install-phase.sh" evalU280Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.installPhase)
-    (phaseScript "u280-shell-timing-oracle-build-phase.sh" evalU280Shell.coyoteTwoStage.stages.timingOracle.buildPhase)
-    (phaseScript "u280-shell-timing-oracle-install-phase.sh" evalU280Shell.coyoteTwoStage.stages.timingOracle.installPhase)
-    (phaseScript "u280-shell-physical-link-build-phase.sh" evalU280Shell.coyoteTwoStage.physical.units.shell.link.buildPhase)
-    (phaseScript "u280-shell-physical-route-build-phase.sh" evalU280Shell.coyoteTwoStage.physical.units.shell.route.buildPhase)
-    (phaseScript "u280-shell-config-route-build-phase.sh" evalU280Shell.coyoteTwoStage.physical.units.config_0.route.buildPhase)
-    (phaseScript "u280-shell-config-validate-build-phase.sh" evalU280Shell.coyoteTwoStage.physical.units.config_0.validate.buildPhase)
-    (phaseScript "u280-shell-config-finalize-build-phase.sh" evalU280Shell.coyoteTwoStage.physical.units.config_0.finalize.buildPhase)
-    (phaseScript "u280-app-elaboration-build-phase.sh" evalU280App.coyoteTwoStage.stages.elaboration.buildPhase)
-    (phaseScript "u280-app-elaboration-install-phase.sh" evalU280App.coyoteTwoStage.stages.elaboration.installPhase)
-    (phaseScript "u280-app-synth-build-phase.sh" evalU280App.coyoteTwoStage.stages.synth.buildPhase)
-    (phaseScript "u280-app-link-build-phase.sh" evalU280App.coyoteTwoStage.stages.link.buildPhase)
-    (phaseScript "u280-app-link-install-phase.sh" evalU280App.coyoteTwoStage.stages.link.installPhase)
-    (phaseScript "u280-app-route-build-phase.sh" evalU280App.coyoteTwoStage.stages.route.buildPhase)
-    (phaseScript "u280-app-build-phase.sh" evalU280App.buildPhase)
-    (phaseScript "u280-app-install-phase.sh" evalU280App.installPhase)
-    (phaseScript "delta-u280-app-link-build-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.link.buildPhase)
-    (phaseScript "delta-u280-app-link-install-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.link.installPhase)
-    (phaseScript "delta-u280-app-route-build-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.route.buildPhase)
-    (phaseScript "delta-u280-app-route-install-phase.sh" evalDeltaU280App.coyoteTwoStage.stages.route.installPhase)
-    (phaseScript "delta-u280-app-final-build-phase.sh" evalDeltaU280App.buildPhase)
-    (phaseScript "v80-shell-build-phase.sh" evalV80Shell.buildPhase)
-    (phaseScript "v80-shell-install-phase.sh" evalV80Shell.installPhase)
-    (phaseScript "v80-shell-synthesis-analysis-raw-build-phase.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.buildPhase)
-    (phaseScript "v80-shell-synthesis-analysis-raw-install-phase.sh" evalV80Shell.coyoteTwoStage.stages.synthesisAnalysisRaw.installPhase)
-    (phaseScript "v80-shell-timing-oracle-build-phase.sh" evalV80Shell.coyoteTwoStage.stages.timingOracle.buildPhase)
-    (phaseScript "v80-shell-timing-oracle-install-phase.sh" evalV80Shell.coyoteTwoStage.stages.timingOracle.installPhase)
-    (phaseScript "v80-shell-link-build-phase.sh" evalV80Shell.coyoteTwoStage.physical.units.config_0.link.buildPhase)
-    (phaseScript "v80-shell-route-build-phase.sh" evalV80Shell.coyoteTwoStage.physical.units.config_0.route.buildPhase)
-    (phaseScript "v80-shell-validate-build-phase.sh" evalV80Shell.coyoteTwoStage.physical.units.config_0.validate.buildPhase)
-    (phaseScript "v80-shell-finalize-build-phase.sh" evalV80Shell.coyoteTwoStage.physical.units.config_0.finalize.buildPhase)
-    (phaseScript "v80-app-link-build-phase.sh" evalV80App.coyoteTwoStage.stages.link.buildPhase)
-    (phaseScript "v80-app-link-install-phase.sh" evalV80App.coyoteTwoStage.stages.link.installPhase)
-    (phaseScript "v80-app-route-build-phase.sh" evalV80App.coyoteTwoStage.stages.route.buildPhase)
-    (phaseScript "v80-app-build-phase.sh" evalV80App.buildPhase)
-    (phaseScript "v80-app-install-phase.sh" evalV80App.installPhase)
-    (phaseScript "v80-rebuild-region-app-link-install-phase.sh" evalV80RebuildRegionApp.coyoteTwoStage.stages.link.installPhase)
-    (phaseScript "v80-rebuild-region-app-install-phase.sh" evalV80RebuildRegionApp.installPhase)
-  ];
+  # The generated phase scripts of the fixture shells and applications.
+  twoStagePhaseScripts =
+    let
+      script = name: phase: phaseScript "${name}.sh" phase;
+      build = name: stage: [ (script "${name}-build-phase" stage.buildPhase) ];
+      install = name: stage: [ (script "${name}-install-phase" stage.installPhase) ];
+      both = name: stage: build name stage ++ install name stage;
+      u280Shell = evalU280Shell.coyoteTwoStage;
+      u280App = evalU280App.coyoteTwoStage.stages;
+      deltaApp = evalDeltaU280App.coyoteTwoStage.stages;
+      v80Shell = evalV80Shell.coyoteTwoStage;
+      v80App = evalV80App.coyoteTwoStage.stages;
+      rebuildApp = evalV80RebuildRegionApp.coyoteTwoStage.stages;
+    in
+    both "u280-shell" evalU280Shell
+    ++ both "u280-shell-synthesis-analysis-raw" u280Shell.stages.synthesisAnalysisRaw
+    ++ both "u280-shell-timing-oracle" u280Shell.stages.timingOracle
+    ++ build "u280-shell-physical-link" u280Shell.physical.units.shell.link
+    ++ build "u280-shell-physical-route" u280Shell.physical.units.shell.route
+    ++ build "u280-shell-config-route" u280Shell.physical.units.config_0.route
+    ++ build "u280-shell-config-validate" u280Shell.physical.units.config_0.validate
+    ++ build "u280-shell-config-finalize" u280Shell.physical.units.config_0.finalize
+    ++ both "u280-app-elaboration" u280App.elaboration
+    ++ build "u280-app-synth" u280App.synth
+    ++ both "u280-app-link" u280App.link
+    ++ build "u280-app-route" u280App.route
+    ++ both "u280-app" evalU280App
+    ++ both "delta-u280-app-link" deltaApp.link
+    ++ both "delta-u280-app-route" deltaApp.route
+    ++ build "delta-u280-app-final" evalDeltaU280App
+    ++ both "v80-shell" evalV80Shell
+    ++ both "v80-shell-synthesis-analysis-raw" v80Shell.stages.synthesisAnalysisRaw
+    ++ both "v80-shell-timing-oracle" v80Shell.stages.timingOracle
+    ++ build "v80-shell-link" v80Shell.physical.units.config_0.link
+    ++ build "v80-shell-route" v80Shell.physical.units.config_0.route
+    ++ build "v80-shell-validate" v80Shell.physical.units.config_0.validate
+    ++ build "v80-shell-finalize" v80Shell.physical.units.config_0.finalize
+    ++ both "v80-app-link" v80App.link
+    ++ build "v80-app-route" v80App.route
+    ++ both "v80-app" evalV80App
+    ++ install "v80-rebuild-region-app-link" rebuildApp.link
+    ++ install "v80-rebuild-region-app" evalV80RebuildRegionApp;
 
   # These checks evaluate packages whose supported host is x86_64 only.
   x86Check = name: if system == "x86_64-linux" then name else null;
@@ -1128,29 +861,19 @@ in
     evalStageHelpers
     artifactManifestSnippet
     bitgenCompletionSnippet
-    evalBoardPackages
-    evalReusedV80Synthesis
-    evalImportedU280Static
     invalidLegacyU280StaticEval
     evalU280Shell
     evalV80Shell
     evalV80MultiRegionShell
-    evalV80MultiRegionApuShell
-    evalV80MultiRegionDefaultClockShell
     evalV80MultiRegionCustomClockShell
-    evalV80MultiRegionApp
     evalV80RebuildRegionApp
     invalidV80RebuildRegionEvals
-    evalV80MultiRegionExternalStaticShell
-    evalV80MaxRegionShell
     invalidV80TopologyEval
     invalidV80RegionLimitEval
     invalidU280MultiRegionEval
     invalidV80ShellRegionFlagEval
     invalidV80AppRegionFlagEval
     invalidV80AppTopologyEval
-    evalV80ShellRetuned
-    evalV80ShellRouteRetuned
     invalidSynthesisAnalysisEval
     invalidTimingOracleEval
     fakeV80StaticBuild
@@ -1159,7 +882,6 @@ in
     evalU280App
     mkEvalV80App
     evalV80App
-    evalV80ElaboratedApp
     evalDeltaU280Shell
     evalDeltaU280App
     evalDeltaV80Shell
@@ -1167,13 +889,10 @@ in
     invalidMismatchedCoyoteAppEval
     unverifiedCoyoteSource
     invalidUnverifiedDeltaAppEval
-    evalDeltaImportedU280Static
     invalidDeltaWithoutImportedStaticEval
     invalidDeltaMismatchedBaseEval
-    evalV80AppPortfolio
     invalidUnboundedPortfolioEval
     invalidRouteSelectionEval
-    evalV80AppRetuned
     mismatchedAppBoardEval
     twoStageContractFixture
     phaseScript
