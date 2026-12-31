@@ -72,7 +72,7 @@ in
         ];
       }
       ''
-        bash ${./protected-static-integrity.sh} ${./protected-static-integrity.tcl} \\
+        bash ${./protected-static-integrity.sh} ${./protected-static-integrity.tcl} \
           ${../nix/tools/coyote-protected-static-integrity.tcl}
         touch $out
       '';
