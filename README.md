@@ -428,18 +428,15 @@ A source-delta build additionally compares the accepted reference checkpoint wit
 
 ## Driver package matrix
 
-The flake-exported `mkCoyoteDriverPackage` and `mkCoyoteDriverPackages` use a
-separately locked `coyoteDriver` input following Coyote's `develop` branch. This includes
-platform namespaces, DMA page-pinning/writeback safety and Linux 7.1+ dma-buf compatibility
-without changing the FPGA `coyote` input. The caller still supplies the host kernel;
-this does not select or upgrade it. `defaultDriverSource` and
-`defaultDriverRevision` expose the selected source for provenance.
+The flake-exported `mkCoyoteDriverPackage` and `mkCoyoteDriverPackages` build the
+driver from the flake's `coyote` input (Coyote `develop`), the same source as the
+images. The caller still supplies the host kernel; this does not select or upgrade
+it. `defaultDriverSource` and `defaultDriverRevision` expose the selected source
+for provenance.
 
-Pass `driverSource = coyoteRoot;` to explicitly build a shell-matched historical
-driver, or provide another compatible source. Direct `import ./lib` users retain
-the historical `driverSource ? coyoteRoot` default; the separate pin is supplied
-by the flake API, not by filesystem imports. Driver/kernel and hardware runtime
-compatibility still require validation.
+Pass `driverSource` to build the driver from another compatible source. Direct
+`import ./lib` users get the `driverSource ? coyoteRoot` default. Driver/kernel
+and hardware runtime compatibility still require validation.
 
 `mkCoyoteDriverPackages` builds the conventional Coyote driver package matrix for a set of site-provided host kernels and target platforms:
 
@@ -490,7 +487,7 @@ conflicting legacy device aliases or automatic IPC permission changes.
 
 `mkCoyoteDriverChecks` takes `pkgs`, `coyoteRoot`, `driverKernel`, optional
 `driverSource`, and optional `hostName` (default `"unknown"`). Like the driver
-builders, the flake API defaults `driverSource` to `coyoteDriver`; direct library
+builders, the flake API defaults `driverSource` to its `coyote` input; direct library
 imports default it to `coyoteRoot`. Both tests and modules use `driverSource`,
 including its userspace sources, independently of the FPGA source.
 
@@ -528,11 +525,11 @@ and branch; do not commit local dependencies):
 
 ```sh
 nix build .#coyote-driver-qualification --no-write-lock-file \
-  --override-input coyoteDriver "git+file://$PWD/../Coyote?ref=my-driver-branch"
+  --override-input coyote "git+file://$PWD/../Coyote?ref=my-driver-branch"
 ```
 
 This package uses the flake's baseline kernel. Use the library API for the exact
-site kernel; the override does not modify the independently pinned FPGA input.
+site kernel.
 
 ## Dev shell board context
 

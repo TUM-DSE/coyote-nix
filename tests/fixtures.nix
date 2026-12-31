@@ -4,8 +4,6 @@ q:
 let
   inherit (q)
     coyote
-    coyoteDeltaBase
-    coyoteDeltaCandidate
     coyoteNixLib
     pkgs
     site
@@ -21,6 +19,25 @@ let
   defaultCoyoteSourceChecks = coyoteNixLib.mkCoyoteSourceChecks {
     inherit pkgs;
     coyoteRoot = coyote;
+  };
+
+  # Two fixed Coyote revisions whose difference is coyoteDeltaPatch: fixtures
+  # of the source-delta verifier, not a Coyote that anything is built from.
+  fixtureCoyote =
+    { rev, narHash }:
+    builtins.fetchTree {
+      type = "github";
+      owner = "TUM-DSE";
+      repo = "coyote";
+      inherit rev narHash;
+    };
+  coyoteDeltaBase = fixtureCoyote {
+    rev = "d0e293778b2e14c3b69c3e9e6295b10dabafe24e";
+    narHash = "sha256-ExJfvp12lzcdxCp3ZQXvj5vUYhIxrgljQDQv9ViyJCc=";
+  };
+  coyoteDeltaCandidate = fixtureCoyote {
+    rev = "a2ea6a76e93e526fc264d4a8eaa11291fc2f33e8";
+    narHash = "sha256-5SzpnHUIPCVIl2rHqtE1XuM4PtjyJMObEE1yZOulD7k=";
   };
 
   coyoteDeltaPatch = ../tests/fixtures/coyote-d0e293-a2ea6a76.patch;
@@ -882,6 +899,8 @@ in
     evalU280App
     mkEvalV80App
     evalV80App
+    coyoteDeltaBase
+    coyoteDeltaCandidate
     evalDeltaU280Shell
     evalDeltaU280App
     evalDeltaV80Shell

@@ -19,68 +19,17 @@
     "coyote": {
       "flake": false,
       "locked": {
-        "lastModified": 1797865308,
-        "narHash": "sha256-UfnOP2VjYlmgKXsnTqHlbSxOxKL8PDxF9sNmZjtNq+g=",
+        "lastModified": 1798708278,
+        "narHash": "sha256-7lyBbqwlnnO3ryTmnmebVeF+7NW5qlswE5vv8lQl2Bw=",
         "owner": "TUM-DSE",
         "repo": "coyote",
-        "rev": "cff34479c6691d26175aa4de39a091cb1969a1d0",
+        "rev": "da26758d84e241b05ec2258974079d459f8417c6",
         "type": "github"
       },
       "original": {
         "owner": "TUM-DSE",
+        "ref": "develop",
         "repo": "coyote",
-        "rev": "cff34479c6691d26175aa4de39a091cb1969a1d0",
-        "type": "github"
-      }
-    },
-    "coyoteDeltaBase": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1788366318,
-        "narHash": "sha256-ExJfvp12lzcdxCp3ZQXvj5vUYhIxrgljQDQv9ViyJCc=",
-        "owner": "TUM-DSE",
-        "repo": "coyote",
-        "rev": "d0e293778b2e14c3b69c3e9e6295b10dabafe24e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "TUM-DSE",
-        "repo": "coyote",
-        "rev": "d0e293778b2e14c3b69c3e9e6295b10dabafe24e",
-        "type": "github"
-      }
-    },
-    "coyoteDeltaCandidate": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1788507391,
-        "narHash": "sha256-5SzpnHUIPCVIl2rHqtE1XuM4PtjyJMObEE1yZOulD7k=",
-        "owner": "TUM-DSE",
-        "repo": "coyote",
-        "rev": "a2ea6a76e93e526fc264d4a8eaa11291fc2f33e8",
-        "type": "github"
-      },
-      "original": {
-        "owner": "TUM-DSE",
-        "repo": "coyote",
-        "rev": "a2ea6a76e93e526fc264d4a8eaa11291fc2f33e8",
-        "type": "github"
-      }
-    },
-    "coyoteDriver": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797077314,
-        "narHash": "sha256-XpCECoQeeX6VjX18GDmVPF1dvAzjir6jkKB0zPTPfZM=",
-        "owner": "TUM-DSE",
-        "repo": "coyote",
-        "rev": "55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2",
-        "type": "github"
-      },
-      "original": {
-        "owner": "TUM-DSE",
-        "repo": "coyote",
-        "rev": "55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2",
         "type": "github"
       }
     },
@@ -345,24 +294,6 @@
     "flake-utils": {
       "inputs": {
         "systems": "systems"
-      },
-      "locked": {
-        "lastModified": 1731533236,
-        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "type": "github"
-      }
-    },
-    "flake-utils_2": {
-      "inputs": {
-        "systems": "systems_2"
       },
       "locked": {
         "lastModified": 1731533236,
@@ -857,9 +788,6 @@
     "root": {
       "inputs": {
         "coyote": "coyote",
-        "coyoteDeltaBase": "coyoteDeltaBase",
-        "coyoteDeltaCandidate": "coyoteDeltaCandidate",
-        "coyoteDriver": "coyoteDriver",
         "flake-utils": "flake-utils",
         "fpga-nix": "fpga-nix",
         "fpgahog": "fpgahog",
@@ -905,7 +833,9 @@
     "site": {
       "inputs": {
         "doctor-cluster-config": "doctor-cluster-config",
-        "flake-utils": "flake-utils_2",
+        "flake-utils": [
+          "flake-utils"
+        ],
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
@@ -968,21 +898,6 @@
       }
     },
     "systems": {
-      "locked": {
-        "lastModified": 1681028828,
-        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
-        "owner": "nix-systems",
-        "repo": "default",
-        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-systems",
-        "repo": "default",
-        "type": "github"
-      }
-    },
-    "systems_2": {
       "locked": {
         "lastModified": 1681028828,
         "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",

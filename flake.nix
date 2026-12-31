@@ -25,26 +25,18 @@
       inputs.fpgahog.follows = "fpgahog";
     };
     # Network-service consumers supply the private network submodule separately.
+    # Images, host software and the driver packages use this Coyote.
     coyote = {
-      url = "github:TUM-DSE/coyote/cff34479c6691d26175aa4de39a091cb1969a1d0";
+      url = "github:TUM-DSE/coyote/develop";
       flake = false;
     };
     # The site whose Xilinx installation and boards the examples are built
     # for. Override it with `inputs.coyote-nix.inputs.site.follows`.
     # Board facts with root port, rescan method, UARTs and other FPGAs
     # (doctor-cluster-xilinx #14, #15).
-    site.url = "github:TUM-DSE/doctor-cluster-xilinx/develop";
-    coyoteDriver = {
-      url = "github:TUM-DSE/coyote/55aebaaa6ec0f3f5298bc6a1aa3a1ee164963bc2";
-      flake = false;
-    };
-    coyoteDeltaBase = {
-      url = "github:TUM-DSE/coyote/d0e293778b2e14c3b69c3e9e6295b10dabafe24e";
-      flake = false;
-    };
-    coyoteDeltaCandidate = {
-      url = "github:TUM-DSE/coyote/a2ea6a76e93e526fc264d4a8eaa11291fc2f33e8";
-      flake = false;
+    site = {
+      url = "github:TUM-DSE/doctor-cluster-xilinx/develop";
+      inputs.flake-utils.follows = "flake-utils";
     };
   };
 
