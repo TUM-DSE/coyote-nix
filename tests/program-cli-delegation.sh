@@ -20,7 +20,7 @@ mkdir -p "$work/bin" "$work/project/images"
   echo "build_root=$FPGA_NIX_BUILD_ROOT"
 } > "$RECORD"
 EOF
-} > "$work/bin/program-fpga"
+} >"$work/bin/program-fpga"
 chmod +x "$work/bin/program-fpga"
 touch "$work/project/images/top.pdi"
 

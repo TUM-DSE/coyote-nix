@@ -13,15 +13,15 @@ trap 'rm -rf "$work"' EXIT
 
 stage="$work/stage"
 mkdir -p "$stage/checkpoints" "$stage/reports"
-printf 'routed shell checkpoint\n' > "$stage/checkpoints/shell_routed.dcp"
-cat > "$stage/reports/shell_route_status.rpt" <<'EOF'
+printf 'routed shell checkpoint\n' >"$stage/checkpoints/shell_routed.dcp"
+cat >"$stage/reports/shell_route_status.rpt" <<'EOF'
 Design Route Status
  # of routable nets............................. :          12 :
  # of nets with fixed routing................... :           7 :
  # of fully routed nets......................... :          12 :
  # of nets with routing errors.................. :           0 :
 EOF
-printf '{"outcome":"accepted","reasons":[],"schemaVersion":1}\n' > "$stage/reports/validation.json"
+printf '{"outcome":"accepted","reasons":[],"schemaVersion":1}\n' >"$stage/reports/validation.json"
 
 checkpoint_sha256=$(sha256sum "$stage/checkpoints/shell_routed.dcp" | cut -d ' ' -f 1)
 import() {
@@ -58,8 +58,8 @@ rejected "$incomplete" "$work/incomplete-out" "$checkpoint_sha256" 7
 failed="$work/failed-validation"
 cp -a "$stage" "$failed"
 printf '{"outcome":"rejected","reasons":["setup WNS -0.1 ns"],"schemaVersion":1}\n' \
-  > "$failed/reports/validation.json"
-import "$failed" "$work/failed-out" "$checkpoint_sha256" 7 2> "$work/failed.log"
+  >"$failed/reports/validation.json"
+import "$failed" "$work/failed-out" "$checkpoint_sha256" 7 2>"$work/failed.log"
 grep -q 'setup WNS -0.1 ns' "$work/failed.log"
 
 printf 'u280 static checkpoint import: PASS\n'

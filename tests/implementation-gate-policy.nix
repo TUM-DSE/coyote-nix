@@ -35,7 +35,9 @@ let
       }).buildCommand;
   run =
     stage: strict: timingEnforced:
-    ''out="$TMPDIR/${stage.name}-${lib.boolToString strict}-${lib.boolToString timingEnforced}" bash -eu ${script stage strict timingEnforced}'';
+    ''out="$TMPDIR/${stage.name}-${lib.boolToString strict}-${lib.boolToString timingEnforced}" bash -eu ${
+      script stage strict timingEnforced
+    }'';
   inherit (pkgs) lib;
 in
 pkgs.runCommand "implementation-gate-policy" { nativeBuildInputs = [ pkgs.jq ]; } ''

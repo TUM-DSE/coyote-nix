@@ -11,7 +11,7 @@ work="${TMPDIR:?}/app-elaboration-fixture"
 rm -rf "$work"
 mkdir -p "$work/build" "$work/report"
 
-cat > "$work/base.tcl" <<EOF
+cat >"$work/base.tcl" <<EOF
 set project "fixture"
 set part "xcu280-fsvh2892-2L-e"
 set build_dir "$work/build"
@@ -26,11 +26,11 @@ for config in 0 1; do
   for region in 0 1; do
     project_dir="$work/build/fixture_config_$config/user_c${config}_$region"
     mkdir -p "$project_dir"
-    : > "$project_dir/fixture.xpr"
+    : >"$project_dir/fixture.xpr"
   done
 done
 
-cat > "$work/runner.tcl" <<'EOF'
+cat >"$work/runner.tcl" <<'EOF'
 if {$argc ni {7 8}} {
     puts stderr "usage: runner.tcl TOOL BASE REPORT BOARD PART BUILD_APP BUILD_SHELL ?SYNTHESIZE_BLOCK_DESIGNS?"
     exit 2
@@ -173,9 +173,9 @@ run_tool() {
 run_tool "$work/report" "$work/base.tcl" 1 0
 test -f "$work/report/complete"
 test "$(cat "$work/report/complete")" = 'coyote-nix.app-elaboration/v1'
-test "$(wc -l < "$work/report/units.tsv")" -eq 5
-tail -n +2 "$work/report/units.tsv" \
-  | awk -F '\t' '
+test "$(wc -l <"$work/report/units.tsv")" -eq 5
+tail -n +2 "$work/report/units.tsv" |
+  awk -F '\t' '
       NF != 5 { exit 1 }
       $3 != "design_user_wrapper_0" { exit 1 }
       $4 != "xcu280-fsvh2892-2L-e" { exit 1 }
@@ -186,10 +186,10 @@ tail -n +2 "$work/report/units.tsv" \
 
 sed -e 's/set cfg(build_app) 1/set cfg(build_app) 0/' \
   -e 's/set cfg(build_shell) 0/set cfg(build_shell) 1/' \
-  "$work/base.tcl" > "$work/shell-base.tcl"
+  "$work/base.tcl" >"$work/shell-base.tcl"
 run_tool "$work/shell-report" "$work/shell-base.tcl" 0 1
 test -f "$work/shell-report/complete"
-test "$(wc -l < "$work/shell-report/units.tsv")" -eq 5
+test "$(wc -l <"$work/shell-report/units.tsv")" -eq 5
 
 mkdir -p "$work/wrong-mode"
 if run_tool "$work/wrong-mode" "$work/base.tcl" 1 0 \
@@ -221,7 +221,7 @@ test ! -e "$work/missing-user-rtl/units.tsv"
 # V80 permits parent-BD OOC synthesis, but the application itself stays RTL-only.
 sed -e 's/set cfg(fdev) u280/set cfg(fdev) v80/' \
   -e 's/xcu280-fsvh2892-2L-e/xcvc1902-vsva2197-2MP-e-S/' \
-  "$work/base.tcl" > "$work/v80-base.tcl"
+  "$work/base.tcl" >"$work/v80-base.tcl"
 run_v80() {
   env TEST_BLOCK_DESIGNS=1 "$@" tclsh "$work/runner.tcl" "$tool" \
     "$work/v80-base.tcl" "$work/v80-report" v80 xcvc1902-vsva2197-2MP-e-S 1 0 1

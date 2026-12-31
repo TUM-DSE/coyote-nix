@@ -21,27 +21,27 @@ write_result() {
       shell:{exportCmakeSha256:$export,routedLockedCheckpointSha256:$checkpoint},
       partitionPins:{identical:$pins},
       protectedStatic:{placement:{identical:$placement},routing:{identical:$routing}},
-      reasons:["fixture compatibility mismatch"]}' > "$work/result.json"
+      reasons:["fixture compatibility mismatch"]}' >"$work/result.json"
 }
 
 write_result rejected false true true
-bash "$checker" "$work/result.json" "$export_sha" "$checkpoint_sha" 0 2> "$work/warn.log"
+bash "$checker" "$work/result.json" "$export_sha" "$checkpoint_sha" 0 2>"$work/warn.log"
 grep -q '^WARNING: app-link compatibility verification rejected' "$work/warn.log"
-if bash "$checker" "$work/result.json" "$export_sha" "$checkpoint_sha" 1 2> "$work/strict.log"; then
+if bash "$checker" "$work/result.json" "$export_sha" "$checkpoint_sha" 1 2>"$work/strict.log"; then
   echo 'REQUIRE_PR_VERIFY=1 accepted rejected app-link evidence' >&2
   exit 1
 fi
 grep -q '^ERROR: app-link compatibility verification rejected' "$work/strict.log"
 
-printf '{malformed json\n' > "$work/result.json"
-if bash "$checker" "$work/result.json" "$export_sha" "$checkpoint_sha" 0 2> "$work/malformed.log"; then
+printf '{malformed json\n' >"$work/result.json"
+if bash "$checker" "$work/result.json" "$export_sha" "$checkpoint_sha" 0 2>"$work/malformed.log"; then
   echo 'malformed app-link evidence was accepted' >&2
   exit 1
 fi
 grep -q '^ERROR: malformed app-link integrity evidence' "$work/malformed.log"
 
 write_result accepted true true true
-if bash "$checker" "$work/result.json" "$(printf 'c%.0s' {1..64})" "$checkpoint_sha" 0 2> "$work/parent.log"; then
+if bash "$checker" "$work/result.json" "$(printf 'c%.0s' {1..64})" "$checkpoint_sha" 0 2>"$work/parent.log"; then
   echo 'app-link evidence for a different parent was accepted' >&2
   exit 1
 fi

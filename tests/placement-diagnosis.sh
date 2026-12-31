@@ -24,16 +24,16 @@ make_stage() {
   congestion=$7
   reports="$work/$candidate/reports/config_0"
   mkdir -p "$reports"
-  cat > "$reports/shell_place_diagnosis_c0.json" <<JSON
+  cat >"$reports/shell_place_diagnosis_c0.json" <<JSON
 {"schemaVersion":1,"kind":"coyote-placement-diagnosis-evidence","phase":"place","vivadoVersion":"2025.1","vivadoFullVersion":"Vivado v2025.1 Build fixture","setupPathCount":100,"worstSetupPath":{"source":"source/$candidate","destination":"destination/$candidate","pathGroup":"clk","slackNs":$slack,"requirementNs":4.0,"dataPathDelayNs":3.0,"logicDelayNs":$logic,"netDelayNs":$net,"logicLevels":$levels,"skewNs":0.1},"reports":{"congestion":"shell_place_congestion_c0.rpt","complexity":"shell_place_complexity_c0.rpt","logicLevels":"shell_place_logic_levels_c0.rpt","highFanout":"shell_place_high_fanout_c0.rpt"}}
 JSON
-  printf 'Overall Congestion Level : %s\n' "$congestion" > "$reports/shell_place_congestion_c0.rpt"
-  printf 'complexity evidence\n' > "$reports/shell_place_complexity_c0.rpt"
-  printf 'logic-level evidence\n' > "$reports/shell_place_logic_levels_c0.rpt"
-  printf 'high-fanout evidence\n' > "$reports/shell_place_high_fanout_c0.rpt"
-  printf '{"qor":{"rqaScore":"%s"}}\n' "$rqa" > "$reports/shell_place_physical_c0.json"
+  printf 'Overall Congestion Level : %s\n' "$congestion" >"$reports/shell_place_congestion_c0.rpt"
+  printf 'complexity evidence\n' >"$reports/shell_place_complexity_c0.rpt"
+  printf 'logic-level evidence\n' >"$reports/shell_place_logic_levels_c0.rpt"
+  printf 'high-fanout evidence\n' >"$reports/shell_place_high_fanout_c0.rpt"
+  printf '{"qor":{"rqaScore":"%s"}}\n' "$rqa" >"$reports/shell_place_physical_c0.json"
   printf '{"candidateId":"%s","place":"%s","physOpt":"Explore"}\n' "$candidate" "$candidate" \
-    > "$work/$candidate-strategy.json"
+    >"$work/$candidate-strategy.json"
 }
 
 normalize() {
@@ -55,7 +55,7 @@ jq -e '
   and (.diagnosisId | test("^[0-9a-f]{64}$"))
 ' "$work/balanced-diagnosis.json" >/dev/null
 
-cat > "$work/policy.json" <<'JSON'
+cat >"$work/policy.json" <<'JSON'
 {"schemaVersion":1,"api":"coyote-nix.placement-recommendation-policy/v1","maxRouteCandidates":2,"weights":{"rqa":1000000,"setupSlackPerPs":1,"logicLevelPenalty":100,"congestionPenalty":1000}}
 JSON
 python3 "$tool" recommend "$work/policy.json" "$work/recommendation.json" \
@@ -78,7 +78,7 @@ expect_failure python3 "$tool" normalize "$work/balanced" reports/config_0 _c0 \
   "$work/spread-strategy.json" "$work/mismatch.json" --candidate-id balanced
 expect_failure python3 "$tool" recommend "$work/policy.json" "$work/duplicate.json" \
   "$work/balanced-diagnosis.json" "$work/balanced-diagnosis.json"
-sed 's/"maxRouteCandidates":2/"maxRouteCandidates":3/' "$work/policy.json" > "$work/unbounded-policy.json"
+sed 's/"maxRouteCandidates":2/"maxRouteCandidates":3/' "$work/policy.json" >"$work/unbounded-policy.json"
 expect_failure python3 "$tool" recommend "$work/unbounded-policy.json" "$work/unbounded.json" \
   "$work/balanced-diagnosis.json" "$work/spread-diagnosis.json"
 

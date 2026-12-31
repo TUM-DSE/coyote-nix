@@ -5,8 +5,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-printf '{"schemaVersion":1}\n' > "$tmp/base.json"
-cat > "$tmp/control.cmake" <<'EOF'
+printf '{"schemaVersion":1}\n' >"$tmp/base.json"
+cat >"$tmp/control.cmake" <<'EOF'
 set(EN_EXTERNAL_DYNAMIC_SERVICE 1)
 set(EXTERNAL_DYNAMIC_SERVICE_NAME "fixture-service")
 set(EXTERNAL_DYNAMIC_SERVICE_ABI "fixture-stream-v1")
@@ -75,7 +75,7 @@ jq -e '
   }
 ' "$tmp/control.json" >/dev/null
 
-cat > "$tmp/legacy.cmake" <<'EOF'
+cat >"$tmp/legacy.cmake" <<'EOF'
 set(EN_EXTERNAL_DYNAMIC_SERVICE 0)
 set(EXTERNAL_DYNAMIC_SERVICE_NAME "none")
 set(EXTERNAL_DYNAMIC_SERVICE_ABI "none")
@@ -100,14 +100,14 @@ jq -e '
 ' "$tmp/legacy.json" >/dev/null
 
 sed 's/set(EN_EXTERNAL_DYNAMIC_SERVICE 1)/set(EN_EXTERNAL_DYNAMIC_SERVICE 0)/' \
-  "$tmp/control.cmake" > "$tmp/malformed.cmake"
+  "$tmp/control.cmake" >"$tmp/malformed.cmake"
 if bash "$repo_root/nix/tools/add-resident-service-metadata.sh" \
   "$tmp/malformed.cmake" "$tmp/base.json" "$tmp/malformed.json"; then
   echo "malformed control metadata unexpectedly succeeded" >&2
   exit 1
 fi
 
-sed '/set(PEER_FLOW_CONTROL_MODE/d' "$tmp/control.cmake" > "$tmp/malformed-peer.cmake"
+sed '/set(PEER_FLOW_CONTROL_MODE/d' "$tmp/control.cmake" >"$tmp/malformed-peer.cmake"
 if bash "$repo_root/nix/tools/add-resident-service-metadata.sh" \
   "$tmp/malformed-peer.cmake" "$tmp/base.json" "$tmp/malformed-peer.json"; then
   echo "peer metadata without flow-control mode unexpectedly succeeded" >&2

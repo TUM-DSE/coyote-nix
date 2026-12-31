@@ -65,7 +65,12 @@ def contract(checker_region):
         "vectorsBytes": 32,
         "statusAddress": 0x20000,
         "statusBytes": 64,
-        "requiredSymbols": ["_start", "r5_main", "r5_exception_trap", "r5_internal_trap"],
+        "requiredSymbols": [
+            "_start",
+            "r5_main",
+            "r5_exception_trap",
+            "r5_internal_trap",
+        ],
         "absoluteSymbols": {name: value for name, value in ABSOLUTE.items()},
     }
     if checker_region is not None:
@@ -78,7 +83,9 @@ def contract(checker_region):
 
 def build_elf(table_base, table_segment_flags, table_section_flags):
     """ET_EXEC ARM image: vectors (ATCM, R+X), a table segment and section, and the status NOBITS."""
-    shstrtab = b"\0.vectors\0.fixture_status\0.correction_table\0.symtab\0.strtab\0.shstrtab\0"
+    shstrtab = (
+        b"\0.vectors\0.fixture_status\0.correction_table\0.symtab\0.strtab\0.shstrtab\0"
+    )
 
     def name_offset(name):
         return shstrtab.index(name.encode() + b"\0")
@@ -88,7 +95,13 @@ def build_elf(table_base, table_segment_flags, table_section_flags):
     )
     strtab_names = {}
     cursor = 1
-    for name in ["_start", "r5_main", "r5_exception_trap", "r5_internal_trap", *ABSOLUTE]:
+    for name in [
+        "_start",
+        "r5_main",
+        "r5_exception_trap",
+        "r5_internal_trap",
+        *ABSOLUTE,
+    ]:
         strtab_names[name] = cursor
         cursor += len(name) + 1
 
@@ -100,7 +113,12 @@ def build_elf(table_base, table_segment_flags, table_section_flags):
     vec_off = header_bytes
     tbl_off = vec_off + len(vectors)
     sym_entries = [(0, 0, 0, 0, 0, 0)]
-    functions = [("_start", 0, 4), ("r5_main", 8, 4), ("r5_exception_trap", 12, 4), ("r5_internal_trap", 16, 4)]
+    functions = [
+        ("_start", 0, 4),
+        ("r5_main", 8, 4),
+        ("r5_exception_trap", 12, 4),
+        ("r5_internal_trap", 16, 4),
+    ]
     for name, value, size in functions:
         sym_entries.append((strtab_names[name], value, size, (1 << 4) | 2, 0, 1))
     for name, value in ABSOLUTE.items():
@@ -116,31 +134,95 @@ def build_elf(table_base, table_segment_flags, table_section_flags):
     def ehdr():
         ident = b"\x7fELF" + bytes([1, 1, 1, 0]) + bytes(8)
         return ident + struct.pack(
-            "<HHIIIIIHHHHHH", 2, 40, 1, EXPECTED_ENTRY, ehsize, shdr_off, 0x05000000,
-            ehsize, phentsize, phnum, shentsize, section_count, 6,
+            "<HHIIIIIHHHHHH",
+            2,
+            40,
+            1,
+            EXPECTED_ENTRY,
+            ehsize,
+            shdr_off,
+            0x05000000,
+            ehsize,
+            phentsize,
+            phnum,
+            shentsize,
+            section_count,
+            6,
         )
 
     def phdr(kind, offset, vaddr, filesz, memsz, flags, align):
-        return struct.pack("<IIIIIIII", kind, offset, vaddr, vaddr, filesz, memsz, flags, align)
+        return struct.pack(
+            "<IIIIIIII", kind, offset, vaddr, vaddr, filesz, memsz, flags, align
+        )
 
-    program = b"".join([
-        phdr(1, vec_off, 0, len(vectors), len(vectors), PF_R | PF_X, 4),
-        phdr(1, tbl_off, table_base, len(table), len(table), table_segment_flags, 4),
-        phdr(1, 0, 0x20000, 0, 64, PF_R | PF_W, 64),
-    ])
+    program = b"".join(
+        [
+            phdr(1, vec_off, 0, len(vectors), len(vectors), PF_R | PF_X, 4),
+            phdr(
+                1, tbl_off, table_base, len(table), len(table), table_segment_flags, 4
+            ),
+            phdr(1, 0, 0x20000, 0, 64, PF_R | PF_W, 64),
+        ]
+    )
 
     def shdr(name, kind, flags, addr, offset, size, link=0, info=0, align=4, entsize=0):
-        return struct.pack("<IIIIIIIIII", name, kind, flags, addr, offset, size, link, info, align, entsize)
+        return struct.pack(
+            "<IIIIIIIIII",
+            name,
+            kind,
+            flags,
+            addr,
+            offset,
+            size,
+            link,
+            info,
+            align,
+            entsize,
+        )
 
-    sections = b"".join([
-        shdr(0, 0, 0, 0, 0, 0, align=0),
-        shdr(name_offset(".vectors"), SHT_PROGBITS, SHF_ALLOC | SHF_EXECINSTR, 0, vec_off, len(vectors)),
-        shdr(name_offset(".fixture_status"), SHT_NOBITS, SHF_ALLOC | SHF_WRITE, 0x20000, 0, 64, align=64),
-        shdr(name_offset(".correction_table"), SHT_PROGBITS, table_section_flags, table_base, tbl_off, len(table)),
-        shdr(name_offset(".symtab"), SHT_SYMTAB, 0, 0, sym_off, len(symtab), link=5, info=1, entsize=16),
-        shdr(name_offset(".strtab"), SHT_STRTAB, 0, 0, str_off, len(strtab)),
-        shdr(name_offset(".shstrtab"), SHT_STRTAB, 0, 0, shstr_off, len(shstrtab)),
-    ])
+    sections = b"".join(
+        [
+            shdr(0, 0, 0, 0, 0, 0, align=0),
+            shdr(
+                name_offset(".vectors"),
+                SHT_PROGBITS,
+                SHF_ALLOC | SHF_EXECINSTR,
+                0,
+                vec_off,
+                len(vectors),
+            ),
+            shdr(
+                name_offset(".fixture_status"),
+                SHT_NOBITS,
+                SHF_ALLOC | SHF_WRITE,
+                0x20000,
+                0,
+                64,
+                align=64,
+            ),
+            shdr(
+                name_offset(".correction_table"),
+                SHT_PROGBITS,
+                table_section_flags,
+                table_base,
+                tbl_off,
+                len(table),
+            ),
+            shdr(
+                name_offset(".symtab"),
+                SHT_SYMTAB,
+                0,
+                0,
+                sym_off,
+                len(symtab),
+                link=5,
+                info=1,
+                entsize=16,
+            ),
+            shdr(name_offset(".strtab"), SHT_STRTAB, 0, 0, str_off, len(strtab)),
+            shdr(name_offset(".shstrtab"), SHT_STRTAB, 0, 0, shstr_off, len(shstrtab)),
+        ]
+    )
     image = ehdr() + program + vectors + table + symtab + strtab + shstrtab
     image += bytes(shdr_off - len(image)) + sections
     return image
@@ -156,14 +238,42 @@ def main(argv):
     if len(argv) != 2:
         raise SystemExit(__doc__)
     checker = load_checker(argv[1])
-    region = {"section": ".correction_table", "base": hex(OCM_BASE), "bytes": hex(OCM_BYTES)}
+    region = {
+        "section": ".correction_table",
+        "base": hex(OCM_BASE),
+        "bytes": hex(OCM_BYTES),
+    }
     cases = {
-        "read-only table in region": (region, build_elf(OCM_BASE, PF_R, SHF_ALLOC), True),
-        "writable segment": (region, build_elf(OCM_BASE, PF_R | PF_W, SHF_ALLOC), False),
-        "executable segment": (region, build_elf(OCM_BASE, PF_R | PF_X, SHF_ALLOC), False),
-        "writable section": (region, build_elf(OCM_BASE, PF_R, SHF_ALLOC | SHF_WRITE), False),
-        "segment outside region": (region, build_elf(OCM_BASE - 0x100000, PF_R, SHF_ALLOC), False),
-        "no read-only region declared": (None, build_elf(OCM_BASE, PF_R, SHF_ALLOC), False),
+        "read-only table in region": (
+            region,
+            build_elf(OCM_BASE, PF_R, SHF_ALLOC),
+            True,
+        ),
+        "writable segment": (
+            region,
+            build_elf(OCM_BASE, PF_R | PF_W, SHF_ALLOC),
+            False,
+        ),
+        "executable segment": (
+            region,
+            build_elf(OCM_BASE, PF_R | PF_X, SHF_ALLOC),
+            False,
+        ),
+        "writable section": (
+            region,
+            build_elf(OCM_BASE, PF_R, SHF_ALLOC | SHF_WRITE),
+            False,
+        ),
+        "segment outside region": (
+            region,
+            build_elf(OCM_BASE - 0x100000, PF_R, SHF_ALLOC),
+            False,
+        ),
+        "no read-only region declared": (
+            None,
+            build_elf(OCM_BASE, PF_R, SHF_ALLOC),
+            False,
+        ),
     }
     failures = []
     with tempfile.TemporaryDirectory() as workdir:
@@ -176,10 +286,14 @@ def main(argv):
                 reason = str(error)
             if accepted != expected:
                 failures.append(f"{name}: accepted={accepted} expected={expected}")
-            elif accepted and report.get("readOnlyDataSections") != [".correction_table"]:
+            elif accepted and report.get("readOnlyDataSections") != [
+                ".correction_table"
+            ]:
                 failures.append(f"{name}: read-only section not reported")
-            print(f"{name}: {'accepted' if accepted else 'rejected'}"
-                  + ("" if accepted else f" ({reason})"))
+            print(
+                f"{name}: {'accepted' if accepted else 'rejected'}"
+                + ("" if accepted else f" ({reason})")
+            )
     if failures:
         raise SystemExit("R5 ELF read-only data check failed:\n" + "\n".join(failures))
     print("R5_ELF_READONLY_DATA_PASS cases=%d" % len(cases))

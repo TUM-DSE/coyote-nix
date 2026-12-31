@@ -29,8 +29,8 @@ write_summary "$work/marginal.json" MARGINAL \
   '{"rqa":3,"setupWnsNs":-0.8,"setupTnsNs":-20.0,"holdWnsNs":0.0,"criticalPath":{"startpoint":"src/Q","endpoint":"dst/D","pathGroup":"clk","logicLevels":7}}'
 write_summary "$work/fail.json" FAIL null
 
-bash "$checker" --validate-only "$work/fail.json" \
-  | grep -F 'TIMING_ORACLE_RESULT_VALID classification=FAIL' >/dev/null
+bash "$checker" --validate-only "$work/fail.json" |
+  grep -F 'TIMING_ORACLE_RESULT_VALID classification=FAIL' >/dev/null
 bash "$checker" "$work/pass.json" | grep -F 'TIMING_ORACLE_GATE_ACCEPT classification=PASS' >/dev/null
 bash "$checker" "$work/marginal.json" | grep -F 'TIMING_ORACLE_GATE_ACCEPT classification=MARGINAL' >/dev/null
 
