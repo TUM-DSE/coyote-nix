@@ -1,8 +1,7 @@
-# The library output: lib/ with the pinned Coyote, the driver source, the
+# The library output: lib/ with the pinned Coyote (also the driver source), the
 # fpga-nix tools, fpgahog and the site input's facts as defaults.
 {
   coyote,
-  coyoteDriver,
   fpga-nix,
   fpgahog,
   site,
@@ -55,8 +54,8 @@ let
     mkCoyoteV80ApuApplication = withSiteDefaults baseLib.mkCoyoteV80ApuApplication;
     defaultCoyote = coyote;
     defaultCoyoteRevision = coyote.rev;
-    defaultDriverSource = coyoteDriver;
-    defaultDriverRevision = coyoteDriver.rev;
+    defaultDriverSource = coyote;
+    defaultDriverRevision = coyote.rev;
     # The flake API builds the isolated per-platform driver by default
     # (coyote_driver_versal, coyote_driver_ultrascale_plus); pass
     # driverVariant = "legacy" for coyote_driver.
@@ -64,7 +63,7 @@ let
       args:
       baseLib.mkCoyoteDriverPackage (
         {
-          driverSource = coyoteDriver;
+          driverSource = coyote;
           driverVariant = args.targetPlatform;
         }
         // args
@@ -73,13 +72,12 @@ let
       args:
       baseLib.mkCoyoteDriverPackages (
         {
-          driverSource = coyoteDriver;
+          driverSource = coyote;
           driverVariant = combo: combo.targetPlatform;
         }
         // args
       );
-    mkCoyoteDriverChecks =
-      args: baseLib.mkCoyoteDriverChecks ({ driverSource = coyoteDriver; } // args);
+    mkCoyoteDriverChecks = args: baseLib.mkCoyoteDriverChecks ({ driverSource = coyote; } // args);
   };
 in
 coyoteNixLib
