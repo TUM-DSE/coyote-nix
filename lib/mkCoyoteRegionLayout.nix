@@ -21,11 +21,9 @@ let
   parseRange =
     value:
     let
-      match =
-        if builtins.isString value then
-          builtins.match "([A-Z][A-Z0-9_]*)_X([0-9]+)Y([0-9]+):([A-Z][A-Z0-9_]*)_X([0-9]+)Y([0-9]+)" value
-        else
-          null;
+      tilePattern = "([A-Z][A-Z0-9_]*)_X([0-9]+)Y([0-9]+)";
+      rangePattern = "${tilePattern}:${tilePattern}";
+      match = if builtins.isString value then builtins.match rangePattern value else null;
       at = builtins.elemAt match;
       resource = at 0;
       x0 = lib.toInt (at 1);
@@ -145,6 +143,11 @@ let
       id = toString region.index;
       pblock = "pblock_inst_user_wrapper_${id}";
       cell = "inst_shell/inst_dynamic/inst_user_wrapper_${id}";
+      # the region's primitive cells, except clocks, constants and placed cells
+      primitiveCells = lib.concatStrings [
+        "[get_cells -hierarchical -filter {NAME =~ ${cell}/* && IS_PRIMITIVE == 1"
+        " && PRIMITIVE_GROUP != CLOCK && REF_NAME != GND && REF_NAME != VCC && LOC == \"\"}]"
+      ];
     in
     ''
       create_pblock ${pblock}
@@ -163,7 +166,7 @@ let
       resize_pblock [get_pblocks ${pblock}_primary] -add {${rangeText region.ranges}}
       set_property SNAPPING_MODE ON [get_pblocks ${pblock}_primary]
       set_property IS_SOFT FALSE [get_pblocks ${pblock}_primary]
-      add_cells_to_pblock [get_pblocks ${pblock}_primary] [get_cells -hierarchical -filter {NAME =~ ${cell}/* && IS_PRIMITIVE == 1 && PRIMITIVE_GROUP != CLOCK && REF_NAME != GND && REF_NAME != VCC && LOC == ""}]
+      add_cells_to_pblock [get_pblocks ${pblock}_primary] ${primitiveCells}
     '';
   topology = {
     configurations = 1;

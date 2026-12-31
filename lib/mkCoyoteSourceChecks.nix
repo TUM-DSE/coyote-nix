@@ -182,13 +182,14 @@ let
         }
 
         render_static_crc_case static-crc-gen4 4
+        crc_static_hdl=coyote-resident-service-control-fixture_static/hdl/static
         ${pkgs.lib.optionalString v80C2hCrcAllGenerations ''
           grep -F ".GENERATE_CRC(1'b1)" \
-            "$TMPDIR/static-crc-gen4/coyote-resident-service-control-fixture_static/hdl/static/static_top.sv" >/dev/null
+            "$TMPDIR/static-crc-gen4/$crc_static_hdl/static_top.sv" >/dev/null
         ''}
         render_static_crc_case static-crc-gen5 5
         grep -F ".GENERATE_CRC(1'b1)" \
-          "$TMPDIR/static-crc-gen5/coyote-resident-service-control-fixture_static/hdl/static/static_top.sv" >/dev/null
+          "$TMPDIR/static-crc-gen5/$crc_static_hdl/static_top.sv" >/dev/null
 
         render_case control-u280 u280 \
           -DTEST_ENABLE_SERVICE:BOOL=ON \
@@ -221,6 +222,7 @@ let
         render_case no-service-v80 v80 \
           -DTEST_ENABLE_SERVICE:BOOL=OFF \
           -DTEST_ENABLE_CONTROL:BOOL=OFF
+        immutable_v80="$TMPDIR/immutable-v80"
         render_case immutable-v80 v80 \
           -DTEST_ENABLE_SERVICE:BOOL=ON \
           -DTEST_ENABLE_CONTROL:BOOL=ON \
@@ -228,13 +230,14 @@ let
           -DIMPLEMENTATION_PHASE:STRING=opt \
           -DIMPLEMENTATION_INPUT_DCP:FILEPATH="$TMPDIR/immutable-v80/checkpoints/input.dcp" \
           -DIMPLEMENTATION_OUTPUT_DCP:FILEPATH="$TMPDIR/immutable-v80/checkpoints/output.dcp" \
-          -DIMPLEMENTATION_COMPLETION_PATH:FILEPATH="$TMPDIR/immutable-v80/checkpoints/opt_complete" \
+          -DIMPLEMENTATION_COMPLETION_PATH:FILEPATH="$immutable_v80/checkpoints/opt_complete" \
           -DIMPLEMENTATION_REPORT_DIR:PATH="$TMPDIR/immutable-v80/reports" \
           -DIMPLEMENTATION_TELEMETRY_PATH:FILEPATH="$TMPDIR/immutable-v80/reports/physical.json"
         cmake --build "$TMPDIR/immutable-v80" --target help \
           > "$TMPDIR/immutable-v80/target-help.txt"
         grep -q '^... physical_stage$' "$TMPDIR/immutable-v80/target-help.txt"
-        if grep -Eq '^... (dynamic_link|dynamic_finalize)$' "$TMPDIR/immutable-v80/target-help.txt"; then
+        if grep -Eq '^... (dynamic_link|dynamic_finalize)$' \
+          "$TMPDIR/immutable-v80/target-help.txt"; then
           echo 'single physical phase unexpectedly exposes a competing link/finalize producer' >&2
           exit 1
         fi
@@ -278,17 +281,18 @@ let
 
         grep -q 'inst_service_control_ccross' \
           "$TMPDIR/control-u280/coyote-resident-service-control-fixture_shell/hdl/shell_top.sv"
+        service_shell_hdl=coyote-resident-service-control-fixture_shell/hdl
         # The slot status sees the user-clock decouple vector, directly or
         # through a registered local copy.
         grep -Eq 's_slot_decoupled\(decouple_(uclk|service)\)' \
-          "$TMPDIR/slot-status-u280/coyote-resident-service-control-fixture_shell/hdl/dynamic_top.sv"
+          "$TMPDIR/slot-status-u280/$service_shell_hdl/dynamic_top.sv"
         grep -q 'set(EN_EXTERNAL_DYNAMIC_SERVICE_SLOT_STATUS 1)' \
           "$TMPDIR/slot-status-u280/export.cmake"
         grep -q 'set(N_REGIONS 2)' "$TMPDIR/slot-status-u280/export.cmake"
         ! grep -q 's_slot_decoupled' \
           "$TMPDIR/control-u280/coyote-resident-service-control-fixture_shell/hdl/dynamic_top.sv"
         ! grep -q 's_axi_service_ctrl' \
-          "$TMPDIR/stream-only-u280/coyote-resident-service-control-fixture_shell/hdl/dynamic_top.sv"
+          "$TMPDIR/stream-only-u280/$service_shell_hdl/dynamic_top.sv"
         ! grep -q 'axil_address_splitter' \
           "$TMPDIR/stream-only-u280/coyote-resident-service-control-fixture_shell/hdl/shell_top.sv"
         ! grep -q 'inst_external_dynamic_service' \
@@ -474,14 +478,15 @@ let
 
         for build in one-u280 two-u280 one-v80 two-v80; do
           root="$TMPDIR/$build"
-          grep -q 'N_COPROCESSOR_PORTS' "$root/coyote-coprocessor-port-fixture_shell/hdl/lynx_pkg.sv"
-          grep -q 'coprocessor_0_recv_tdata' "$root/coyote-coprocessor-port-fixture_shell/hdl/user_wrapper_c0_0.sv"
-          grep -q 'coprocessor_0_mmio_awaddr' "$root/coyote-coprocessor-port-fixture_shell/hdl/user_wrapper_c0_0.sv"
-          grep -q 'axis_coprocessor_recv' "$root/coyote-coprocessor-port-fixture_shell/hdl/dynamic_top.sv"
+          port_shell_hdl="$root/coyote-coprocessor-port-fixture_shell/hdl"
+          grep -q 'N_COPROCESSOR_PORTS' "$port_shell_hdl/lynx_pkg.sv"
+          grep -q 'coprocessor_0_recv_tdata' "$port_shell_hdl/user_wrapper_c0_0.sv"
+          grep -q 'coprocessor_0_mmio_awaddr' "$port_shell_hdl/user_wrapper_c0_0.sv"
+          grep -q 'axis_coprocessor_recv' "$port_shell_hdl/dynamic_top.sv"
           grep -q 'set(COPROCESSOR_INTERFACE_VERSION 1)' "$root/export.cmake"
           grep -q 'set(COPROCESSOR_STREAM_DATA_BITS 512)' "$root/export.cmake"
           grep -q 'set(COPROCESSOR_MMIO_DATA_BITS 64)' "$root/export.cmake"
-          ! grep -qi 'r5\|a72' "$root/coyote-coprocessor-port-fixture_shell/hdl/user_wrapper_c0_0.sv"
+          ! grep -qi 'r5\|a72' "$port_shell_hdl/user_wrapper_c0_0.sv"
           verible-verilog-syntax \
             "$root/coyote-coprocessor-port-fixture_shell/hdl/user_wrapper_c0_0.sv" \
             "$root/coyote-coprocessor-port-fixture_shell/hdl/dynamic_top.sv"
@@ -494,8 +499,9 @@ let
         verible-verilog-syntax \
           "$app_root/wrappers/user_wrapper_c0_0.sv" \
           "$app_root/wrappers/user_logic_c0_0.sv"
+        app_v80_hdl="$app_v80/coyote-coprocessor-port-fixture_config_0/user_c0_0/hdl"
         grep -q 'coprocessor_1_recv_tdata' \
-          "$app_v80/coyote-coprocessor-port-fixture_config_0/user_c0_0/hdl/wrappers/user_wrapper_c0_0.sv"
+          "$app_v80_hdl/wrappers/user_wrapper_c0_0.sv"
         grep -q 'inst_external_dynamic_service' \
           "$combined/coyote-resident-service-control-fixture_shell/hdl/dynamic_top.sv"
         grep -q 'axis_coprocessor_recv' \
@@ -542,8 +548,11 @@ let
           exit 1
         fi
 
-        test "$(grep -c 'provider to application stream' "$TMPDIR/one-u280/coyote-coprocessor-port-fixture_shell/hdl/user_wrapper_c0_0.sv")" -eq 1
-        test "$(grep -c 'provider to application stream' "$TMPDIR/two-u280/coyote-coprocessor-port-fixture_shell/hdl/user_wrapper_c0_0.sv")" -eq 2
+        port_hdl=coyote-coprocessor-port-fixture_shell/hdl
+        test "$(grep -c 'provider to application stream' \
+          "$TMPDIR/one-u280/$port_hdl/user_wrapper_c0_0.sv")" -eq 1
+        test "$(grep -c 'provider to application stream' \
+          "$TMPDIR/two-u280/$port_hdl/user_wrapper_c0_0.sv")" -eq 2
         grep -q 'set(COPROCESSOR_PROVIDER_COUNT 2)' "$TMPDIR/one-v80/export.cmake"
         grep -q '1|mock-r5|r5|baremetal|fixture-runtime|1|1' "$TMPDIR/one-v80/export.cmake"
         grep -q '2|mock-a72|a72|baremetal|fixture-runtime|1|1' "$TMPDIR/one-v80/export.cmake"
@@ -716,10 +725,11 @@ let
           ${coyoteRoot}/scripts/ip_inst/common_infrastructure.tcl
         grep -q 's_axi_coprocessor_ctrl(axi_coprocessor_ctrl)' \
           "$TMPDIR/provider-shell/coyote-coprocessor-port-fixture_shell/hdl/shell_top.sv"
+        provider_static_hdl=coyote-coprocessor-port-fixture_static/hdl/static
         verible-verilog-syntax \
-          "$TMPDIR/provider-static/coyote-coprocessor-port-fixture_static/hdl/static/static_top.sv" \
-          "$TMPDIR/provider-static/coyote-coprocessor-port-fixture_static/hdl/static/cyt_top.sv" \
-          "$TMPDIR/provider-static/coyote-coprocessor-port-fixture_static/hdl/static/shell_top.sv" \
+          "$TMPDIR/provider-static/$provider_static_hdl/static_top.sv" \
+          "$TMPDIR/provider-static/$provider_static_hdl/cyt_top.sv" \
+          "$TMPDIR/provider-static/$provider_static_hdl/shell_top.sv" \
           "$TMPDIR/provider-shell/coyote-coprocessor-port-fixture_shell/hdl/dynamic_top.sv" \
           "$TMPDIR/provider-shell/coyote-coprocessor-port-fixture_shell/hdl/shell_top.sv"
 
@@ -823,7 +833,8 @@ let
   # Peer link: two Aurora transports over a behavioral Aurora link (frame
   # delivery, flow control, every epoch-ending loss), and the byte-lane wire
   # contract. Present only in Coyote sources with the peer link.
-  peerLinkSources = builtins.pathExists "${coyoteRoot}/hw/tests/peer/run_peer_aurora_transport_test.sh";
+  peerLinkSources = builtins.pathExists "${coyoteRoot}/hw/tests/peer/${peerLinkTest}";
+  peerLinkTest = "run_peer_aurora_transport_test.sh";
   peerTransportSimulation =
     pkgs.runCommand "coyote-peer-aurora-transport-simulation"
       {
@@ -884,7 +895,8 @@ let
       }
       ''
         set -euo pipefail
-        verilator --binary --timing --assert --top-module coprocessor_port_gateway_tb -Wall -Wno-fatal \
+        verilator --binary --timing --assert --top-module coprocessor_port_gateway_tb \
+          -Wall -Wno-fatal \
           ${coyoteRoot}/hw/hdl/coprocessor/coprocessor_port_gateway.sv \
           ${coyoteRoot}/hw/tests/coprocessor_port_gateway_tb.sv
         ./obj_dir/Vcoprocessor_port_gateway_tb
@@ -1053,7 +1065,9 @@ let
           "$build/base.tcl" "$build/physical_stage.tcl"
 
         grep -F 'set prefix [format "shell_%s" $phase]' "$build/base.tcl" >/dev/null
-        grep -F 'set timing_path [file join $report_dir [format "%s_timing_summary%s.rpt" $prefix $report_suffix]]' \
+        timing_path_line='set timing_path [file join $report_dir '
+        timing_path_line+='[format "%s_timing_summary%s.rpt" $prefix $report_suffix]]'
+        grep -F "$timing_path_line" \
           "$build/base.tcl" >/dev/null
         if grep -F '$report_dir/_' "$build/base.tcl" >/dev/null; then
           echo 'generated physical Tcl lost a runtime report name component' >&2
@@ -1125,7 +1139,8 @@ let
         place_line="$(grep -n 'place_design' "$build/place-case.tcl" | head -1 | cut -d: -f1)"
         test "$opt_line" -lt "$place_line"
 
-        checkpoint_line="$(grep -n 'write_checkpoint -force' "$build/physical_stage.tcl" | cut -d: -f1)"
+        checkpoint_line="$(grep -n 'write_checkpoint -force' "$build/physical_stage.tcl" |
+          cut -d: -f1)"
         observation_line="$(grep -n 'write_implementation_observations' \
           "$build/physical_stage.tcl" | tail -1 | cut -d: -f1)"
         test "$checkpoint_line" -lt "$observation_line"

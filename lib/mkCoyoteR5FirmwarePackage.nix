@@ -14,6 +14,12 @@
   extraAttrs ? { },
 }:
 let
+  # OBJDUMP, READELF and SIZE of the R5 toolchain (one export line)
+  armr5Inspection = pkgs.lib.concatStringsSep " " [
+    "OBJDUMP=armr5-none-eabi-objdump"
+    "READELF=armr5-none-eabi-readelf"
+    "SIZE=armr5-none-eabi-size"
+  ];
   contractApi = platformContract.api or "";
   platformContractId = builtins.hashString "sha256" (builtins.toJSON platformContract);
   contractFile = pkgs.writeText "r5-platform-contract.json" (
@@ -56,7 +62,7 @@ pkgs.stdenvNoCC.mkDerivation (
       runHook preBuild
       export CC=armr5-none-eabi-gcc AS=armr5-none-eabi-as AR=armr5-none-eabi-ar
       export LD=armr5-none-eabi-ld NM=armr5-none-eabi-nm OBJCOPY=armr5-none-eabi-objcopy
-      export OBJDUMP=armr5-none-eabi-objdump READELF=armr5-none-eabi-readelf SIZE=armr5-none-eabi-size
+      export ${armr5Inspection}
       make ${makeTarget} ${pkgs.lib.escapeShellArgs extraMakeFlags}
       test -s ${pkgs.lib.escapeShellArg elfPath}
       test -s ${pkgs.lib.escapeShellArg mapPath}

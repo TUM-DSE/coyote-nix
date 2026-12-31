@@ -13,6 +13,8 @@
   version ? "0.1.0",
 }:
 let
+  # rpath entries outside the build directory, colon-separated
+  rpathWithoutBuildDirs = "tr : '\\n' | grep -v '^/build/' | paste -sd:";
   inherit (pkgs) lib rocmPackages;
 
   # Coyote expects ROCm in one directory, as in /opt/rocm: HIP, the HSA
@@ -75,7 +77,7 @@ pkgs.stdenv.mkDerivation {
     # Some host programs access the card directly, without Coyote's library.
     if [ -e coyote/libcoyote.so ]; then
       install -Dm755 coyote/libcoyote.so "$out/lib/libcoyote.so"
-      rpath=$(patchelf --print-rpath "$out/bin/${name}" | tr : '\n' | grep -v '^/build/' | paste -sd:)
+      rpath=$(patchelf --print-rpath "$out/bin/${name}" | ${rpathWithoutBuildDirs})
       patchelf --set-rpath "$out/lib''${rpath:+:$rpath}" "$out/bin/${name}"
     fi
     runHook postInstall

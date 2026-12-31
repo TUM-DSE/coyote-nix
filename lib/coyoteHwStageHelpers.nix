@@ -19,6 +19,32 @@
 let
   lib = pkgs.lib;
   mkCoyoteHwStagePackage = import ./mkCoyoteHwStagePackage.nix;
+  # The bitgen script's long lines, as Nix strings so the script stays the
+  # same text.
+  bitgenMarkerObserved = ''"$([ -f "$completion_marker" ] && echo true || echo false)"'';
+  bitgenAnomaly = lib.concatStrings [
+    "(if $exitCode != 0 and $completionMarkerObserved"
+    " then \"post-completion-nonzero-exit\" else null end)"
+  ];
+  bitgenMissingArtifact =
+    artifact:
+    lib.concatStrings [
+      "ERROR: Vivado bitgen failed and expected artifact is missing:"
+      " $build_dir/bitstreams/${artifact}"
+    ];
+  bitgenNonzeroExit = lib.concatStrings [
+    "WARNING: Vivado bitgen exited with status $vivado_status after writing its completion"
+    " marker and all expected final artifacts; continuing."
+  ];
+  bitgenNonzeroExitHint = lib.concatStrings [
+    "WARNING: This indicates a failure after the Tcl flow completed;"
+    " inspect $build_dir/vivado.log."
+  ];
+  # The validation result's policy fields (one jq line in the script).
+  validationPolicy = lib.concatStrings [
+    ". + { strict: $strict, timingEnforced: $timingEnforced,"
+    " timingPolicy: (if $timingEnforced then \"enforce\" else \"warn\" end) }"
+  ];
 in
 rec {
   mkStage =
@@ -81,7 +107,7 @@ rec {
           coyoteSourceId = builtins.hashString "sha256" (
             builtins.unsafeDiscardStringContext (toString coyoteRoot)
           );
-          coyoteSourceDeltaId = if coyoteSourceDelta == null then null else coyoteSourceDelta.contractId;
+          coyoteSourceDeltaId = lib.mapNullable (delta: delta.contractId) coyoteSourceDelta;
         };
       };
       platform = board.platform;
@@ -111,9 +137,9 @@ rec {
         "route"
       ];
       isSha256 = value: builtins.isString value && builtins.match "[0-9a-f]{64}" value != null;
+      relativePathPattern = "[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*";
       isCanonicalRelativePath =
-        value:
-        builtins.isString value && builtins.match "[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*" value != null;
+        value: builtins.isString value && builtins.match relativePathPattern value != null;
       isContextBoundPath =
         value:
         builtins.isPath value
@@ -144,21 +170,56 @@ rec {
       }) evidenceFiles;
       checked =
         if coyoteSourceDelta == null then
-          throw "coyote-nix: protected-static source-delta integrity requires a verified source delta"
+          throw (
+            lib.concatStrings [
+              "coyote-nix: protected-static source-delta integrity"
+              " requires a verified source delta"
+            ]
+          )
         else if !validPhase then
           throw "coyote-nix: protected-static integrity supports only link, place, and route"
         else if !isSha256 referenceContractId then
-          throw "coyote-nix: protected-static integrity referenceContractId must be a lowercase SHA-256 digest"
+          throw (
+            lib.concatStrings [
+              "coyote-nix: protected-static integrity referenceContractId"
+              " must be a lowercase SHA-256 digest"
+            ]
+          )
         else if
           expectedReferenceCheckpointSha256 != null && !isSha256 expectedReferenceCheckpointSha256
         then
-          throw "coyote-nix: protected-static integrity reference checkpoint hash must be a lowercase SHA-256 digest"
-        else if !isContextBoundPath referenceCheckpoint || !isContextBoundPath referenceContract then
-          throw "coyote-nix: protected-static integrity reference inputs must be immutable Nix paths"
+          throw (
+            lib.concatStrings [
+              "coyote-nix: protected-static integrity reference checkpoint hash"
+              " must be a lowercase SHA-256 digest"
+            ]
+          )
+        else if
+          !builtins.all isContextBoundPath [
+            referenceCheckpoint
+            referenceContract
+          ]
+        then
+          throw (
+            lib.concatStrings [
+              "coyote-nix: protected-static integrity reference inputs"
+              " must be immutable Nix paths"
+            ]
+          )
         else if !isCanonicalRelativePath candidateCheckpoint then
-          throw "coyote-nix: protected-static integrity candidateCheckpoint must be a canonical relative path"
+          throw (
+            lib.concatStrings [
+              "coyote-nix: protected-static integrity candidateCheckpoint"
+              " must be a canonical relative path"
+            ]
+          )
         else if !isCanonicalRelativePath reportDirectory then
-          throw "coyote-nix: protected-static integrity reportDirectory must be a canonical relative path"
+          throw (
+            lib.concatStrings [
+              "coyote-nix: protected-static integrity reportDirectory"
+              " must be a canonical relative path"
+            ]
+          )
         else if
           !builtins.isList partitionPaths
           || partitionPaths == [ ]
@@ -166,15 +227,22 @@ rec {
           || partitionPaths != lib.unique partitionPaths
           || !builtins.all isCanonicalRelativePath partitionPaths
         then
-          throw "coyote-nix: protected-static integrity requires canonical, unique, sorted partition paths"
+          throw (
+            lib.concatStrings [
+              "coyote-nix: protected-static integrity requires canonical, unique,"
+              " sorted partition paths"
+            ]
+          )
         else
           true;
       verificationCommand = ''
         expected_reference_checkpoint_sha256=$(sha256sum ${referenceCheckpoint} | cut -d ' ' -f 1)
         expected_reference_contract_sha256=$(sha256sum ${referenceContract} | cut -d ' ' -f 1)
-        expected_candidate_checkpoint_sha256=$(sha256sum "$build_dir/${candidateCheckpoint}" | cut -d ' ' -f 1)
+        expected_candidate_checkpoint_sha256=$(sha256sum "$build_dir/${candidateCheckpoint}" |
+          cut -d ' ' -f 1)
         ${lib.optionalString (expectedReferenceCheckpointSha256 != null) ''
-          if [ "$expected_reference_checkpoint_sha256" != ${lib.escapeShellArg expectedReferenceCheckpointSha256} ]; then
+          if [ "$expected_reference_checkpoint_sha256" != \
+            ${lib.escapeShellArg expectedReferenceCheckpointSha256} ]; then
             echo "ERROR: protected-static reference checkpoint differs from its declared hash" >&2
             exit 1
           fi
@@ -244,13 +312,18 @@ rec {
             and .partitionPins.reference.physicalLocationCount > 0
             and .partitionPins.reference.pblockSiteCount > 0
             and ($requirePrVerify == false or .protectedStatic.placement.identical == true)
-            and ($requirePrVerify == false or .protectedStatic.placement.reference == .protectedStatic.placement.candidate)
+            and ($requirePrVerify == false
+              or .protectedStatic.placement.reference == .protectedStatic.placement.candidate)
             and .protectedStatic.placement.reference.objectCount > 0
             and ($requirePrVerify == false or .protectedStatic.routing.identical == true)
-            and ($requirePrVerify == false or .protectedStatic.routing.reference == .protectedStatic.routing.candidate)
+            and ($requirePrVerify == false
+              or .protectedStatic.routing.reference == .protectedStatic.routing.candidate)
             and .protectedStatic.routing.reference.objectCount > 0
             and (.evidence | type == "array" and length == 6)
-            and all(.evidence[]; type == "object" and (.role | type == "string") and (.path | type == "string") and (.sha256 | type == "string"))
+            and all(.evidence[]; type == "object"
+              and (.role | type == "string")
+              and (.path | type == "string")
+              and (.sha256 | type == "string"))
             and ([.evidence[].role] | unique | length) == 6
             and ([.evidence[].path] | sort) == [
               "candidate-partition-pins.tsv",
@@ -264,7 +337,8 @@ rec {
               (.sha256 | test("^[0-9a-f]{64}$"))
               and (.path | test("^[a-z-]+\\.tsv$")))
           ' "$build_dir/${gatePath}" >/dev/null || {
-            echo "ERROR: malformed or mismatched protected-static integrity evidence: $build_dir/${gatePath}" >&2
+            echo "ERROR: malformed or mismatched protected-static integrity evidence:" \
+              "$build_dir/${gatePath}" >&2
             exit 1
           }
         if [ "$(jq -r '.outcome' "$build_dir/${gatePath}")" = rejected ]; then
@@ -272,7 +346,8 @@ rec {
           jq -r '.reasons[] | "  - " + .' "$build_dir/${gatePath}" >&2
         fi
         while IFS=$'\t' read -r evidence_path expected_sha256; do
-          actual_sha256="$(sha256sum "$build_dir/${outputDirectory}/$evidence_path" | cut -d ' ' -f 1)"
+          actual_sha256="$(sha256sum "$build_dir/${outputDirectory}/$evidence_path" |
+            cut -d ' ' -f 1)"
           if [ "$actual_sha256" != "$expected_sha256" ]; then
             echo "ERROR: protected-static integrity evidence hash mismatch: $evidence_path" >&2
             exit 1
@@ -358,7 +433,7 @@ rec {
           baseCoyoteSourceId = builtins.hashString "sha256" (
             builtins.unsafeDiscardStringContext (toString baseCoyoteRoot)
           );
-          coyoteSourceDeltaId = if coyoteSourceDelta == null then null else coyoteSourceDelta.contractId;
+          coyoteSourceDeltaId = lib.mapNullable (delta: delta.contractId) coyoteSourceDelta;
           hardwareSource = toString hwSource;
           units = "reports/app-elaboration/units.tsv";
           completion = "reports/app-elaboration/complete";
@@ -478,7 +553,7 @@ rec {
       jq \
         --argjson strict ${lib.boolToString strict} \
         --argjson timingEnforced ${lib.boolToString timingEnforced} \
-        '. + { strict: $strict, timingEnforced: $timingEnforced, timingPolicy: (if $timingEnforced then "enforce" else "warn" end) }' \
+        '${validationPolicy}' \
         "$validation" > "$out/metadata/validation.json"
       printf '%s\n' "$outcome" > "$out/metadata/outcome"
     '';
@@ -505,13 +580,19 @@ rec {
     }:
     let
       strategyFile = pkgs.writeText "${pname}-strategy.json" (builtins.toJSON strategy);
+      candidateArgs = lib.escapeShellArgs (
+        lib.optionals (candidateId != null) [
+          "--candidate-id"
+          candidateId
+        ]
+      );
     in
     pkgs.runCommand pname { nativeBuildInputs = [ pkgs.python3 ]; } ''
       mkdir -p "$out/metadata"
       ${pkgs.python3}/bin/python ${placementDiagnosisTool} normalize \
         ${stage} ${lib.escapeShellArg reportDirectory} ${lib.escapeShellArg reportSuffix} \
         ${strategyFile} "$out/metadata/diagnosis.json" \
-        ${lib.optionalString (candidateId != null) "--candidate-id ${lib.escapeShellArg candidateId}"}
+        ${candidateArgs}
       ln -s ${stage} "$out/place-stage"
     '';
 
@@ -633,14 +714,14 @@ rec {
     ${pkgs.jq}/bin/jq -n \
       --arg tool vivado \
       --argjson exitCode "$vivado_status" \
-      --argjson completionMarkerObserved "$([ -f "$completion_marker" ] && echo true || echo false)" \
+      --argjson completionMarkerObserved ${bitgenMarkerObserved} \
       '{
         schemaVersion: 1,
         kind: "coyote-primary-tool-invocation",
         tool: $tool,
         exitCode: $exitCode,
         completionMarkerObserved: $completionMarkerObserved,
-        anomaly: (if $exitCode != 0 and $completionMarkerObserved then "post-completion-nonzero-exit" else null end)
+        anomaly: ${bitgenAnomaly}
       }' > "$build_dir/metadata/primary-tool.json"
     if [ ! -f "$completion_marker" ]; then
       echo "ERROR: Vivado bitgen did not produce its completion marker: $completion_marker" >&2
@@ -654,7 +735,7 @@ rec {
       missing_artifacts=0
       ${lib.concatMapStringsSep "\n" (artifact: ''
         if [ ! -e "$build_dir/bitstreams/${artifact}" ]; then
-          echo "ERROR: Vivado bitgen failed and expected artifact is missing: $build_dir/bitstreams/${artifact}" >&2
+          echo "${bitgenMissingArtifact artifact}" >&2
           missing_artifacts=1
         fi
       '') artifacts}
@@ -663,8 +744,8 @@ rec {
         exit "$vivado_status"
       fi
 
-      echo "WARNING: Vivado bitgen exited with status $vivado_status after writing its completion marker and all expected final artifacts; continuing." >&2
-      echo "WARNING: This indicates a failure after the Tcl flow completed; inspect $build_dir/vivado.log." >&2
+      echo "${bitgenNonzeroExit}" >&2
+      echo "${bitgenNonzeroExitHint}" >&2
     fi
   '';
 

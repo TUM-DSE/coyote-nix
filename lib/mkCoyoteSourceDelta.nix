@@ -9,19 +9,26 @@
   changedPaths,
   policy,
   baseRevision ? if builtins.isAttrs baseSource then baseSource.rev or null else null,
-  candidateRevision ? if builtins.isAttrs candidateSource then candidateSource.rev or null else null,
+  candidateRevision ?
+    if builtins.isAttrs candidateSource then
+      # a flake input's revision
+      candidateSource.rev or null
+    else
+      null,
   pname ? "coyote-source-delta",
 }:
 
 let
   lib = pkgs.lib;
-  normalizeSource = value: if builtins.isAttrs value && value ? outPath then value.outPath else value;
+  normalizeSource = value: if builtins.isAttrs value then value.outPath or value else value;
   basePath = normalizeSource baseSource;
   candidatePath = normalizeSource candidateSource;
   # Hash the original input during evaluation; copy it only when building commands.
   # Renaming it with builtins.path makes read-only flake checks hash an absent path.
   patchPath = normalizeSource patch;
   immutablePathString = value: builtins.unsafeDiscardStringContext (toString value);
+  pathSourceId = path: builtins.hashString "sha256" (immutablePathString path);
+  relativePathPattern = "[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*";
   declaredRevision = value: if builtins.isAttrs value then value.rev or null else null;
   declaredBaseRevision = declaredRevision baseSource;
   declaredCandidateRevision = declaredRevision candidateSource;
@@ -94,7 +101,7 @@ let
       throw "coyote-nix: Coyote source-delta base source ID does not match baseSource"
     else if !isSha256 candidateSourceId then
       throw "coyote-nix: Coyote source-delta candidateSourceId must be a lowercase SHA-256 digest"
-    else if candidateSourceId != builtins.hashString "sha256" (immutablePathString candidatePath) then
+    else if candidateSourceId != pathSourceId candidatePath then
       throw "coyote-nix: Coyote source-delta candidate source ID does not match candidateSource"
     else if !isSha256 patchSha256 then
       throw "coyote-nix: Coyote source-delta patchSha256 must be a lowercase SHA-256 digest"
@@ -105,7 +112,12 @@ let
     else if declaredBaseRevision != null && baseRevision != declaredBaseRevision then
       throw "coyote-nix: Coyote source-delta baseRevision does not match baseSource.rev"
     else if !isRevision candidateRevision then
-      throw "coyote-nix: Coyote source-delta candidateRevision must be an exact lowercase Git revision"
+      throw (
+        lib.concatStrings [
+          "coyote-nix: Coyote source-delta candidateRevision must be"
+          " an exact lowercase Git revision"
+        ]
+      )
     else if declaredCandidateRevision != null && candidateRevision != declaredCandidateRevision then
       throw "coyote-nix: Coyote source-delta candidateRevision does not match candidateSource.rev"
     else if baseSourceId == candidateSourceId || baseRevision == candidateRevision then
@@ -116,7 +128,7 @@ let
       throw "coyote-nix: Coyote source-delta changedPaths must be unique and bytewise sorted"
     else if
       !builtins.all (
-        path: builtins.isString path && builtins.match "[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*" path != null
+        path: builtins.isString path && builtins.match relativePathPattern path != null
       ) changedPaths
     then
       throw "coyote-nix: Coyote source-delta changedPaths contain a non-canonical path"

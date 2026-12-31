@@ -28,6 +28,9 @@ let
   crossStatic = pkgs.pkgsCross.aarch64-multiplatform-musl.pkgsStatic;
   # Bare-metal toolchain, like Vitis' aarch64-none-elf: no PIE, no separate-code.
   crossBare = pkgs.pkgsCross.aarch64-embedded;
+  bareReadelf = "${crossBare.stdenv.cc.targetPrefix}readelf";
+  # the kernel configuration check's failure for one fragment line
+  notHonoured = ''{ echo "fragment not honoured: $line"; exit 1; }'';
   prefix = cross.stdenv.cc.targetPrefix;
   apuSrc = "${coyoteRoot}/fw/apu_v80";
   # Coyote's kernel patches (e.g. drivers its Linux device tree binds), in name order.
@@ -80,7 +83,7 @@ let
     # onto OCM the A72 does not own (see fw/apu_v80/README.md).
     doCheck = true;
     checkPhase = ''
-      ${crossBare.stdenv.cc.targetPrefix}readelf -lW apu_first_light.elf | awk '$1 == "LOAD" { print $3 }' > load-addresses
+      ${bareReadelf} -lW apu_first_light.elf | awk '$1 == "LOAD" { print $3 }' > load-addresses
       if [ "$(head -n1 load-addresses)" != "0x00000000fffc1000" ]; then
         echo "first LOAD segment is at $(head -n1 load-addresses), not 0xfffc1000" >&2
         exit 1
@@ -192,9 +195,9 @@ let
         # Fail if a fragment line was overridden by a select/depends.
         while read -r line; do
           case "$line" in
-            CONFIG_*=*) grep -qx "$line" build/.config || { echo "fragment not honoured: $line"; exit 1; } ;;
+            CONFIG_*=*) grep -qx "$line" build/.config || ${notHonoured} ;;
             "# CONFIG_"*" is not set") sym=''${line#\# }; sym=''${sym%% *}
-              ! grep -q "^$sym=" build/.config || { echo "fragment not honoured: $line"; exit 1; } ;;
+              ! grep -q "^$sym=" build/.config || ${notHonoured} ;;
           esac
         done < ${apuSrc}/a3/linux.fragment
         runHook postConfigure

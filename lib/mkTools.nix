@@ -124,14 +124,20 @@ rec {
   deploy-hw = mkTool {
     name = "deploy-hw";
     description = "Unload driver, program hardware, reset, set hugepages, and insert driver.";
-    runtimeInputs = [ pkgs.util-linux ] ++ pkgs.lib.optional (fpgahogPackage != null) fpgahogPackage;
+    runtimeInputs = [
+      pkgs.util-linux
+    ]
+    ++ pkgs.lib.optional (fpgahogPackage != null) fpgahogPackage;
     body = builtins.readFile ../nix/tools/deploy-hw.sh;
   };
 
   claim = mkTool {
     name = "claim";
     description = "Claim an FPGA with fpgahog for several deployments: claim --board NAME";
-    runtimeInputs = [ pkgs.util-linux ] ++ pkgs.lib.optional (fpgahogPackage != null) fpgahogPackage;
+    runtimeInputs = [
+      pkgs.util-linux
+    ]
+    ++ pkgs.lib.optional (fpgahogPackage != null) fpgahogPackage;
     body = builtins.readFile ../nix/tools/claim.sh;
   };
 
@@ -183,7 +189,10 @@ rec {
 
   insert-driver = mkTool {
     name = "insert-driver";
-    description = "Insert Coyote driver with optional network args: insert-driver [ko_path] [image_hint].";
+    description = pkgs.lib.concatStrings [
+      "Insert Coyote driver with optional network args:"
+      " insert-driver [ko_path] [image_hint]."
+    ];
     body = builtins.readFile ../nix/tools/insert-driver.sh;
   };
 

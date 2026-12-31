@@ -102,9 +102,10 @@ let
     export COYOTE_NIX_BUILD_ROOT="''${COYOTE_NIX_BUILD_ROOT:-$coyote_nix_project_root/.build}"
   ''
   + pkgs.lib.optionalString hasSim ''
-    export XDB_SIM_WORKSPACE="''${XDB_SIM_WORKSPACE:-''${COYOTE_NIX_BUILD_ROOT}/sim-workspace-${simWorkspaceSuffix}}"
-    ${maybeExport "XDB_SIM_PACKAGE_PROJECT" (if sim ? packageProject then sim.packageProject else null)}
-    ${maybeExport "XDB_SIM_PACKAGE_RUNTIME" (if sim ? packageRuntime then sim.packageRuntime else null)}
+    : "''${XDB_SIM_WORKSPACE:=''${COYOTE_NIX_BUILD_ROOT}/sim-workspace-${simWorkspaceSuffix}}"
+    export XDB_SIM_WORKSPACE
+    ${maybeExport "XDB_SIM_PACKAGE_PROJECT" (sim.packageProject or null)}
+    ${maybeExport "XDB_SIM_PACKAGE_RUNTIME" (sim.packageRuntime or null)}
     export XDB_SIM_PROJECT="''${XDB_SIM_PROJECT:-''${XDB_SIM_WORKSPACE}/sim/${simProjectName}}"
     export XDB_SIM_SIMSET="''${XDB_SIM_SIMSET:-${simSimset}}"
     ${maybeExport "XDB_SIM_TOP" (if sim ? top then sim.top else null)}

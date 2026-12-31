@@ -118,13 +118,20 @@ let
     then
       throw "coyote-nix: userProjectCoyoteSource has an incompatible source-delta API"
     else if delta.policy != "user-project-generation" || delta.policyId != expectedPolicyId then
-      throw "coyote-nix: userProjectCoyoteSource does not satisfy the user-project-generation policy"
+      throw (
+        lib.concatStrings [
+          "coyote-nix: userProjectCoyoteSource does not satisfy"
+          " the user-project-generation policy"
+        ]
+      )
     else if !isSha256 delta.base.sourceId || !isRevision delta.base.revision then
       throw "coyote-nix: userProjectCoyoteSource has malformed base identities"
     else if !isSha256 delta.candidate.sourceId || !isRevision delta.candidate.revision then
       throw "coyote-nix: userProjectCoyoteSource has malformed candidate identities"
     else if
-      delta.base.sourceId == delta.candidate.sourceId || delta.base.revision == delta.candidate.revision
+      delta.base.sourceId == delta.candidate.sourceId
+      # the candidate must be another commit
+      || delta.base.revision == delta.candidate.revision
     then
       throw "coyote-nix: userProjectCoyoteSource base and candidate sources/revisions must differ"
     else if
@@ -163,7 +170,11 @@ let
       delta.effectiveSourceId != builtins.hashString "sha256" (immutablePathString delta.source)
     then
       throw "coyote-nix: userProjectCoyoteSource effective source ID is invalid"
-    else if delta.metadata != "metadata/delta.json" || delta.completion != "metadata/complete.json" then
+    else if
+      delta.metadata != "metadata/delta.json"
+      # and the completion marker of the same layout
+      || delta.completion != "metadata/complete.json"
+    then
       throw "coyote-nix: userProjectCoyoteSource metadata layout is incompatible"
     else if immutablePathString delta.verificationTool != immutablePathString verificationTool then
       throw "coyote-nix: userProjectCoyoteSource was not bound to this coyote-nix verifier"

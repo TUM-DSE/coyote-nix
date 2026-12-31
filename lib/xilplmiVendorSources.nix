@@ -39,7 +39,8 @@ let
           fi
         done
         if [ -z "$data" ]; then
-          echo "ERROR: the Vivado ${version} installation under ${root} is not visible in the build sandbox." >&2
+          echo "ERROR: the Vivado ${version} installation under ${root}" \
+            "is not visible in the build sandbox." >&2
           echo "Looked for ${root}/${version}/Vivado/data and ${root}/Vivado/${version}/data." >&2
           echo "Add ${root} to extra-sandbox-paths in the Nix configuration, or set" \
             "nixConfig.extra-sandbox-paths in the consuming flake." >&2
@@ -47,7 +48,8 @@ let
         fi
         ${produce}
         if ! echo "${sha256}  $out" | sha256sum -c --status -; then
-          echo "ERROR: ${description} from $data does not match the reviewed Vivado ${version} copy." >&2
+          echo "ERROR: ${description} from $data" \
+            "does not match the reviewed Vivado ${version} copy." >&2
           echo "expected sha256 ${sha256}, got $(sha256sum "$out" | cut -d' ' -f1)" >&2
           exit 1
         fi
