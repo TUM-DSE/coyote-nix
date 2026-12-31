@@ -4,6 +4,10 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
     flake-utils.url = "github:numtide/flake-utils";
+    treefmt-nix = {
+      url = "github:numtide/treefmt-nix/0d6d739a833ba9a9c93034862e4a7b061a062a1c";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     fpgahog = {
       # The 0.5.0 line that the hosts run (state v5; halalboro/fpgahog fpga),
       # plus taugoust/fpgahog#2: reservation acquire accepts missing device
@@ -57,7 +61,7 @@
       coyoteDeltaCandidate,
       site,
       ...
-    }:
+    }@inputs:
     let
       baseLib = import ./lib;
       withSiteDefaults =
@@ -139,6 +143,7 @@
       system:
       let
         pkgs = import nixpkgs { inherit system; };
+        treefmtEval = inputs.treefmt-nix.lib.evalModule pkgs ./nix/treefmt.nix;
         evalTools = coyoteNixLib.mkTools {
           inherit pkgs;
           coyoteRoot = ./.;
@@ -2766,7 +2771,8 @@
           ];
         };
 
-        formatter = pkgs.nixfmt-rfc-style;
+        formatter = treefmtEval.config.build.wrapper;
+        checks.formatting = treefmtEval.config.build.check self;
       }
     )
     // {
