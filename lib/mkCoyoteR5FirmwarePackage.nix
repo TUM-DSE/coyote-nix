@@ -112,7 +112,12 @@ pkgs.stdenvNoCC.mkDerivation (
 
     passthru.coyoteR5Firmware = {
       api = "coyote-nix.r5-firmware/v1";
-      inherit firmwareAbi platformContract platformContractId runtimeIdentity;
+      inherit
+        firmwareAbi
+        platformContract
+        platformContractId
+        runtimeIdentity
+        ;
       elf = "firmware/r5.elf";
       map = "firmware/r5.map";
       metadata = "metadata/firmware.json";

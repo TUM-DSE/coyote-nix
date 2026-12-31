@@ -190,14 +190,14 @@ let
     (if checkedAppRegionFlag then checkedCallerFlags else [ ])
     ++ regionSelectionFlags
     ++ [
-    "-DFDEV_NAME:STRING=${boardProfile.platform}"
-    "-DBUILD_APP:STRING=1"
-    "-DBUILD_STATIC:STRING=0"
-    "-DBUILD_SHELL:STRING=0"
-    "-DEN_PR:STRING=1"
-    "-DEN_SHELL_PBLOCK:STRING=${enShellPblock}"
-    "-DSHELL_PATH=${shellPackage}"
-  ];
+      "-DFDEV_NAME:STRING=${boardProfile.platform}"
+      "-DBUILD_APP:STRING=1"
+      "-DBUILD_STATIC:STRING=0"
+      "-DBUILD_SHELL:STRING=0"
+      "-DEN_PR:STRING=1"
+      "-DEN_SHELL_PBLOCK:STRING=${enShellPblock}"
+      "-DSHELL_PATH=${shellPackage}"
+    ];
 
   appExpectedBitstreams =
     map (
@@ -720,9 +720,11 @@ let
           ${if requirePrVerify then "1" else "0"}
       ''}
 
-      ${lib.optionalString (checkedRebuildRegions != null) (
-        checkRetainedRegions "link" "$build_dir/${retainedRegionsLinkEvidence}"
-      )}mkdir -p "$out/checkpoints/config_0"
+      ${
+        lib.optionalString (checkedRebuildRegions != null) (
+          checkRetainedRegions "link" "$build_dir/${retainedRegionsLinkEvidence}"
+        )
+      }mkdir -p "$out/checkpoints/config_0"
       cp "$build_dir/checkpoints/config_0/shell_linked_c0.dcp" \
         "$out/checkpoints/config_0/shell_linked_c0.dcp"
       ${installReports}
@@ -1272,9 +1274,11 @@ let
       ++ lib.optionals (checkedRebuildRegions != null) [ retainedRegionsEvidence ];
     nativeBuildInputs = stageNativeBuildInputs;
     extraInstallPhase = ''
-      ${lib.optionalString (checkedRebuildRegions != null) (
-        checkRetainedRegions "routed" "$build_dir/${retainedRegionsEvidence}"
-      )}${installAppExport}
+      ${
+        lib.optionalString (checkedRebuildRegions != null) (
+          checkRetainedRegions "routed" "$build_dir/${retainedRegionsEvidence}"
+        )
+      }${installAppExport}
       ${installValidationResult validationGate}
     '';
     extraAttrs = {

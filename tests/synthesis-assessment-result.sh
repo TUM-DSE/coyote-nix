@@ -44,7 +44,7 @@ write_raw() {
       valid: $valid,
       reasons: ["fixture"]
     }
-  ' > "$path"
+  ' >"$path"
 }
 
 write_raw "$work/pass-raw.json" true 0.75 8
@@ -53,7 +53,7 @@ write_raw "$work/fail-raw.json" true -0.25 8
 write_raw "$work/logic-fail-raw.json" true 0.75 18
 write_raw "$work/invalid-raw.json" false null null
 jq '.assessmentScope = "module-out-of-context"' \
-  "$work/pass-raw.json" > "$work/module-raw.json"
+  "$work/pass-raw.json" >"$work/module-raw.json"
 
 bash "$assessor" "$work/pass-raw.json" "$work/pass.json" 0.0 0.5 null
 bash "$assessor" "$work/module-raw.json" "$work/module.json" 0.0 0.5 null
@@ -80,7 +80,7 @@ if COYOTE_SYNTHESIS_ANALYSIS_PATH=/nix/store/example-synthesis-analysis \
 fi
 grep -F '/nix/store/example-synthesis-analysis' "$work/fail.stderr" >/dev/null
 
-jq '.kind = "invalid"' "$work/pass.json" > "$work/malformed.json"
+jq '.kind = "invalid"' "$work/pass.json" >"$work/malformed.json"
 if bash "$checker" --validate-only "$work/malformed.json" \
   >"$work/malformed.stdout" 2>"$work/malformed.stderr"; then
   echo "malformed synthesis assessment unexpectedly validated" >&2

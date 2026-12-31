@@ -14,9 +14,17 @@ class ReferenceTest(unittest.TestCase):
     def test_integrity_and_static_compatibility(self):
         with tempfile.TemporaryDirectory() as directory:
             paths = [Path(directory) / name for name in ("parent", "static", "current")]
-            for path, content in zip(paths, (b"implemented parent", b"static", b"static")):
+            for path, content in zip(
+                paths, (b"implemented parent", b"static", b"static")
+            ):
                 path.write_bytes(content)
-            args = (paths[0], reference.digest(paths[0]), paths[1], reference.digest(paths[1]), paths[2])
+            args = (
+                paths[0],
+                reference.digest(paths[0]),
+                paths[1],
+                reference.digest(paths[1]),
+                paths[2],
+            )
             reference.verify(*args)
             for index in range(3):
                 original = paths[index].read_bytes()

@@ -20,7 +20,12 @@ let
 
   # Vendor tool wrappers and host tools come from fpga-nix.
   xilinx = fpgaNixLib.mkXilinxTools {
-    inherit pkgs xilinxShareRoot platforms toolDataOverlay;
+    inherit
+      pkgs
+      xilinxShareRoot
+      platforms
+      toolDataOverlay
+      ;
   };
   host = fpgaNixLib.mkHostTools { inherit pkgs platforms; };
 

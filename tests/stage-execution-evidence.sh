@@ -5,22 +5,22 @@ runner=${1:?stage runner required}
 work=${TMPDIR:-/tmp}/stage-execution-evidence
 rm -rf "$work"
 mkdir -p "$work/src"
-cat > "$work/src/CMakeLists.txt" <<'EOF'
+cat >"$work/src/CMakeLists.txt" <<'EOF'
 cmake_minimum_required(VERSION 3.10)
 project(stage_execution_fixture NONE)
 EOF
-: > "$work/pre.sh"
-: > "$work/expected.txt"
+: >"$work/pre.sh"
+: >"$work/expected.txt"
 
 run_case() {
   local name=$1
   local command=$2
   local expected_status=$3
   local build="$work/$name"
-  printf '%s\n' "$command" > "$work/$name-commands.sh"
+  printf '%s\n' "$command" >"$work/$name-commands.sh"
   if bash "$runner" \
-      "$work/src" "$build" "$work/pre.sh" "$work/$name-commands.sh" \
-      "$work/expected.txt" -DCOMP_CORES=99; then
+    "$work/src" "$build" "$work/pre.sh" "$work/$name-commands.sh" \
+    "$work/expected.txt" -DCOMP_CORES=99; then
     status=0
   else
     status=$?
@@ -68,10 +68,10 @@ if grep -F 'must not run' "$work/pipeline-failure/logs/command.stdout.log" >/dev
 fi
 
 # A tool root that the sandbox cannot see stops the stage before configuring.
-printf 'touch ran\n' > "$work/missing-root-commands.sh"
+printf 'touch ran\n' >"$work/missing-root-commands.sh"
 if FPGA_NIX_STAGE_TOOL_ROOTS="/nonexistent/xilinx:$work/src" bash "$runner" \
-    "$work/src" "$work/missing-root" "$work/pre.sh" "$work/missing-root-commands.sh" \
-    "$work/expected.txt" 2> "$work/missing-root.err"; then
+  "$work/src" "$work/missing-root" "$work/pre.sh" "$work/missing-root-commands.sh" \
+  "$work/expected.txt" 2>"$work/missing-root.err"; then
   echo 'runner accepted a tool root missing from the sandbox' >&2
   exit 1
 fi

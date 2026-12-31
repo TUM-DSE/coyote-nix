@@ -4,6 +4,10 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
     flake-utils.url = "github:numtide/flake-utils";
+    treefmt-nix = {
+      url = "github:numtide/treefmt-nix/0d6d739a833ba9a9c93034862e4a7b061a062a1c";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     fpgahog = {
       # The 0.5.0 line that the hosts run (state v5; halalboro/fpgahog fpga),
       # plus taugoust/fpgahog#2: reservation acquire accepts missing device
@@ -57,7 +61,7 @@
       coyoteDeltaCandidate,
       site,
       ...
-    }:
+    }@inputs:
     let
       baseLib = import ./lib;
       withSiteDefaults =
@@ -139,6 +143,7 @@
       system:
       let
         pkgs = import nixpkgs { inherit system; };
+        treefmtEval = inputs.treefmt-nix.lib.evalModule pkgs ./nix/treefmt.nix;
         evalTools = coyoteNixLib.mkTools {
           inherit pkgs;
           coyoteRoot = ./.;
@@ -538,34 +543,42 @@
           rebuildRegions = [ 2 ];
           writeFullImage = true;
         };
-        invalidV80RebuildRegionEvals = map (
-          args:
-          let
-            contract =
-              (coyoteNixLib.mkCoyoteAppPackage (
-                {
-                  inherit pkgs;
-                  tools = evalTools;
-                  coyoteRoot = ./.;
-                  hwSource = ./.;
-                  xilinxShareRoot = "/nonexistent/xilinx";
-                  pname = "invalid-v80-rebuild-region-app";
-                  shellPackage = evalV80MultiRegionShell;
-                }
-                // args
-              )).coyoteTwoStage;
-            observed = [
-              contract.expectedBitstreams
-              contract.appCmakeFlags
+        invalidV80RebuildRegionEvals =
+          map
+            (
+              args:
+              let
+                contract =
+                  (coyoteNixLib.mkCoyoteAppPackage (
+                    {
+                      inherit pkgs;
+                      tools = evalTools;
+                      coyoteRoot = ./.;
+                      hwSource = ./.;
+                      xilinxShareRoot = "/nonexistent/xilinx";
+                      pname = "invalid-v80-rebuild-region-app";
+                      shellPackage = evalV80MultiRegionShell;
+                    }
+                    // args
+                  )).coyoteTwoStage;
+                observed = [
+                  contract.expectedBitstreams
+                  contract.appCmakeFlags
+                ];
+              in
+              builtins.tryEval (builtins.deepSeq observed observed)
+            )
+            [
+              { rebuildRegions = [ ]; }
+              { rebuildRegions = [ 3 ]; }
+              {
+                rebuildRegions = [
+                  1
+                  1
+                ];
+              }
+              { cmakeFlags = [ "-DAPP_REBUILD_REGIONS:STRING=2" ]; }
             ];
-          in
-          builtins.tryEval (builtins.deepSeq observed observed)
-        ) [
-          { rebuildRegions = [ ]; }
-          { rebuildRegions = [ 3 ]; }
-          { rebuildRegions = [ 1 1 ]; }
-          { cmakeFlags = [ "-DAPP_REBUILD_REGIONS:STRING=2" ]; }
-        ];
         evalV80MultiRegionExternalStaticShell = coyoteNixLib.mkCoyoteShellPackage {
           inherit pkgs;
           tools = evalTools;
@@ -1371,13 +1384,14 @@
           coyoteLib = coyoteNixLib;
         };
 
-        checks.r5-elf-readonly-data = pkgs.runCommand "r5-elf-readonly-data"
-          {
-            nativeBuildInputs = [ (pkgs.python3.withPackages (packages: [ packages.pyelftools ])) ];
-          }
-          ''
-            python3 -I ${./tests/r5-elf-readonly-data.py} ${./nix/tools/check-r5-elf.py} > "$out"
-          '';
+        checks.r5-elf-readonly-data =
+          pkgs.runCommand "r5-elf-readonly-data"
+            {
+              nativeBuildInputs = [ (pkgs.python3.withPackages (packages: [ packages.pyelftools ])) ];
+            }
+            ''
+              python3 -I ${./tests/r5-elf-readonly-data.py} ${./nix/tools/check-r5-elf.py} > "$out"
+            '';
 
         packages.xilplmi-sparse-ipi-tool-data = xilplmiSparseIpiToolData;
         checks.xilplmi-sparse-ipi-regression = import ./tests/xilplmi-sparse-ipi.nix {
@@ -1481,7 +1495,12 @@
                     pname ? "${shell.pname or "coyote-v80-shell"}-a72-boot-image",
                   }:
                   coyoteNixLib.mkCoyoteV80ApuBootImage {
-                    inherit pkgs software r5Elf pname;
+                    inherit
+                      pkgs
+                      software
+                      r5Elf
+                      pname
+                      ;
                     tools = bootImageTools;
                     hw = shell;
                     xilinxShell = exampleSite.xilinxShell or null;
@@ -2201,8 +2220,13 @@
               "config_0/full_image/cyt_top.pdi"
             ];
           assert evalV80RebuildRegionApp.coyoteTwoStage.regions.implemented == [ 2 ];
-          assert evalV80RebuildRegionApp.coyoteTwoStage.regions.retained == [ 0 1 ];
-          assert builtins.elem "-DAPP_REBUILD_REGIONS:STRING=2" evalV80RebuildRegionApp.coyoteTwoStage.appCmakeFlags;
+          assert
+            evalV80RebuildRegionApp.coyoteTwoStage.regions.retained == [
+              0
+              1
+            ];
+          assert builtins.elem "-DAPP_REBUILD_REGIONS:STRING=2"
+            evalV80RebuildRegionApp.coyoteTwoStage.appCmakeFlags;
           assert evalV80MultiRegionApp.coyoteTwoStage.regions.retained == [ ];
           assert builtins.all (result: !result.success) invalidV80RebuildRegionEvals;
           assert evalV80Shell.coyoteTwoStage.kind == "shell";
@@ -2766,7 +2790,8 @@
           ];
         };
 
-        formatter = pkgs.nixfmt-rfc-style;
+        formatter = treefmtEval.config.build.wrapper;
+        checks.formatting = treefmtEval.config.build.check self;
       }
     )
     // {

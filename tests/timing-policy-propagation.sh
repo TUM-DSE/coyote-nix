@@ -6,7 +6,7 @@ work=${TMPDIR:-/tmp}/timing-policy-propagation
 rm -rf "$work"
 mkdir -p "$work/src"
 
-cat > "$work/src/CMakeLists.txt" <<'EOF'
+cat >"$work/src/CMakeLists.txt" <<'EOF'
 cmake_minimum_required(VERSION 3.10)
 project(timing_policy_fixture NONE)
 
@@ -18,12 +18,12 @@ configure_file(base.tcl.in "${CMAKE_BINARY_DIR}/base.tcl")
 configure_file(stage.tcl.in "${CMAKE_BINARY_DIR}/stage.tcl" COPYONLY)
 EOF
 
-cat > "$work/src/base.tcl.in" <<'EOF'
+cat >"$work/src/base.tcl.in" <<'EOF'
 set cfg(en_timing_check) ${EN_TIMING_CHECK}
 set cfg(clock_period_ns) 4.000
 EOF
 
-cat > "$work/src/stage.tcl.in" <<'EOF'
+cat >"$work/src/stage.tcl.in" <<'EOF'
 source [file join [file dirname [info script]] base.tcl]
 
 file mkdir reports
@@ -70,8 +70,8 @@ puts \$cfg(en_timing_check)
 EOF
 }
 
-: > "$work/pre.sh"
-cat > "$work/expected.txt" <<'EOF'
+: >"$work/pre.sh"
+cat >"$work/expected.txt" <<'EOF'
 reports/timing-summary.rpt
 reports/route-status.rpt
 reports/bitstream-drc.rpt
@@ -79,7 +79,7 @@ checkpoints/shell_routed.dcp
 checkpoints/shell_route_complete
 EOF
 
-cat > "$work/nonstrict-commands.sh" <<'EOF'
+cat >"$work/nonstrict-commands.sh" <<'EOF'
 test "$COYOTE_NIX_EN_TIMING_CHECK" = 0
 test "$COYOTE_NIX_CHECK_TIMING_LOG" = 0
 cmake -LA -N . | grep -Fx 'EN_TIMING_CHECK:BOOL=OFF'
@@ -102,7 +102,7 @@ grep -Fx 'Critical Warnings: 0' "$work/nonstrict/reports/bitstream-drc.rpt" >/de
 jq -e '.status == "completed" and .exitCode == 0' \
   "$work/nonstrict/metadata/execution.json" >/dev/null
 
-cat > "$work/strict-commands.sh" <<'EOF'
+cat >"$work/strict-commands.sh" <<'EOF'
 test "$COYOTE_NIX_EN_TIMING_CHECK" = 1
 test "$COYOTE_NIX_CHECK_TIMING_LOG" = 0
 cmake -LA -N . | grep -Fx 'EN_TIMING_CHECK:BOOL=ON'
@@ -124,7 +124,7 @@ grep -F 'CERR: routed fixture has negative max slack: -0.159 ns' \
 jq -e '.status == "failed" and .exitCode == 9' \
   "$work/strict/metadata/execution.json" >/dev/null
 
-cat > "$work/project-policy-commands.sh" <<'EOF'
+cat >"$work/project-policy-commands.sh" <<'EOF'
 test -z "${COYOTE_NIX_EN_TIMING_CHECK+x}"
 tclsh stage.tcl
 EOF

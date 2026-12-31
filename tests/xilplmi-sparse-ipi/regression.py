@@ -12,7 +12,7 @@ def function(text, name):
     start = re.search(r"^void " + name + r"\(u32 PlmIntrId\)\n\{", text, re.M)
     assert start, name
     end = text.index("\n}", start.end()) + 2
-    return text[start.start():end]
+    return text[start.start() : end]
 
 
 # Use the actual installed driver structure definitions, including array bound,
@@ -22,7 +22,9 @@ structs = "\n".join(
     re.findall(r"typedef struct \{.*?\} XIpiPsu(?:_Target|_Config)?;", header, re.S)
 )
 assert len(re.findall(r"typedef struct", structs)) == 3
-prototype = re.search(r"^XIpiPsu \*XPlmi_GetIpiInstance\(void\);", api.read_text(), re.M)
+prototype = re.search(
+    r"^XIpiPsu \*XPlmi_GetIpiInstance\(void\);", api.read_text(), re.M
+)
 assert prototype
 prefix = """
 #include <stdint.h>
@@ -45,18 +47,40 @@ void XPlmi_GicIntrAddTask(u32 id);
 u32 XPlmi_GetIpiIntrId(u32 index);
 """
 out.mkdir(exist_ok=True)
-cases = ["sparse", "masked", "low", "simultaneous", "mixed", "unknown", "idle", "non-ipi", "buffer-index"]
+cases = [
+    "sparse",
+    "masked",
+    "low",
+    "simultaneous",
+    "mixed",
+    "unknown",
+    "idle",
+    "non-ipi",
+    "buffer-index",
+]
 red_cases = {"sparse", "simultaneous", "mixed", "buffer-index"}
 for label, source in [("original", original), ("patched", patched)]:
     unit = out / (label + ".c")
-    unit.write_text(prefix + structs + "\n" + prototype.group() + "\n"
-                    + function(source.read_text(), "XPlmi_GicAddTask")
-                    + "\n" + harness.read_text())
+    unit.write_text(
+        prefix
+        + structs
+        + "\n"
+        + prototype.group()
+        + "\n"
+        + function(source.read_text(), "XPlmi_GicAddTask")
+        + "\n"
+        + harness.read_text()
+    )
     binary = out / label
-    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", str(unit), "-o", str(binary)], check=True)
+    subprocess.run(
+        ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", str(unit), "-o", str(binary)],
+        check=True,
+    )
     log = []
     for case in cases:
-        result = subprocess.run([str(binary.resolve()), case], capture_output=True, text=True)
+        result = subprocess.run(
+            [str(binary.resolve()), case], capture_output=True, text=True
+        )
         expected = 1 if label == "original" and case in red_cases else 0
         line = f"{label} {case}: exit={result.returncode} expected={expected}\n{result.stdout}{result.stderr}"
         print(line, end="", flush=True)

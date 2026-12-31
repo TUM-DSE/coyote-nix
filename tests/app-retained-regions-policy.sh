@@ -35,13 +35,13 @@ write_result() {
         {path: $region0, identical: true, reference: snapshot($routing), candidate: snapshot($routing)},
         {path: $region1, identical: ($routing == $candidateRouting),
          reference: snapshot($routing), candidate: snapshot($candidateRouting)}]}' \
-    > "$work/result.json"
+    >"$work/result.json"
 }
 
 reject() {
   local label=$1
   shift
-  if bash "$checker" "$@" 2> "$work/rejected.log"; then
+  if bash "$checker" "$@" 2>"$work/rejected.log"; then
     echo "retained-region check accepted $label" >&2
     exit 1
   fi
@@ -62,7 +62,7 @@ reject 'a changed region' "$work/result.json" routed "$reference_sha" "$region0"
 write_result routed accepted "$other_sha"
 reject 'inconsistent evidence' "$work/result.json" routed "$reference_sha" "$region0" "$region1"
 
-printf '{malformed json\n' > "$work/result.json"
+printf '{malformed json\n' >"$work/result.json"
 reject 'malformed evidence' "$work/result.json" routed "$reference_sha" "$region0" "$region1"
 reject 'missing evidence' "$work/missing.json" routed "$reference_sha" "$region0" "$region1"
 
