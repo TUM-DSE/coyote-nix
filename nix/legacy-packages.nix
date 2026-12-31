@@ -41,11 +41,12 @@ pkgs.lib.optionalAttrs (system == "x86_64-linux") (
           inherit pkgs;
           coyoteRoot = coyote;
         };
+        xilinxShell = exampleSite.xilinxShell or null;
         bootImageTools = coyoteNixLib.mkTools {
           inherit pkgs;
           coyoteRoot = coyote;
           inherit (exampleSite) xilinxShareRoot;
-          extraRuntimeInputs = pkgs.lib.optional (exampleSite ? xilinxShell) exampleSite.xilinxShell;
+          extraRuntimeInputs = pkgs.lib.optional (exampleSite ? xilinxShell) xilinxShell;
         };
       in
       software

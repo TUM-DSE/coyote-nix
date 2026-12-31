@@ -2,7 +2,6 @@
 q:
 let
   inherit (q)
-    fpgahog
     pkgs
     self
     system

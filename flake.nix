@@ -74,6 +74,7 @@
               treefmtEval
               coyoteNixLib
               ;
+            lib = pkgs.lib;
           }
           // import ./tests/fixtures.nix q
         );
@@ -86,7 +87,7 @@
         devShells.default = pkgs.mkShell {
           packages = [
             pkgs.shellcheck
-            pkgs.nixfmt-rfc-style
+            treefmtEval.config.build.wrapper
             inputs.fpgahog.packages.${system}.default
           ];
         };
